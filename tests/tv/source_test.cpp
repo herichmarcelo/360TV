@@ -32,9 +32,9 @@ int main() {
   CHECK(!loginFrom("http://s.com/lista.m3u?username=a&password=b", c) && !loginFrom("http://s.com/get.php?username=a", c));
   CHECK(encode("a b&/ç~") == "a%20b%26%2F%C3%A7~" && decode("%zz%4") == "%zz%4");
 
-  c.kind = SourceConfig::Xtream; c.expires = 1800000000; c.connections = 2; c.updated = 5; c.mark = fingerprint(c);
+  c.kind = SourceConfig::Xtream; c.expires = 1800000000; c.connections = 2; c.updated = 5; c.mark = fingerprint(c); c.guide = "http://g/x.xml.gz";
   auto d = parseConfig(configText(c));
-  CHECK(d.kind == c.kind && d.server == c.server && d.user == c.user && d.pass == c.pass && d.expires == c.expires && d.connections == 2 && d.mark == fingerprint(d));
+  CHECK(d.kind == c.kind && d.server == c.server && d.user == c.user && d.pass == c.pass && d.expires == c.expires && d.connections == 2 && d.guide == c.guide && d.mark == fingerprint(d));
   d.pass += "x"; CHECK(d.mark != fingerprint(d));
   auto pc = parseConfig("\xEF\xBB\xBF# nota\r\n Fonte = XTREAM \r\nservidor = s.com:80\r\nusuario=u\r\nsenha=a=b#c\r\n");
   CHECK(pc.kind == SourceConfig::Xtream && pc.server == "http://s.com:80" && pc.pass == "a=b#c");
@@ -59,13 +59,13 @@ int main() {
   Channel a; a.name = "Filme \"X\", o 1"; a.url = "http://s/movie/u/p/1.mkv"; a.group = "Ação"; a.year = 1999; a.rating = 7.5; a.agent = "Meu UA"; a.seconds = 60;
   Channel s; s.name = "Dark (2017)"; s.url = "http://s/series/u/p/serie-3"; s.show = 3; s.plot = "Uma \"cidade\"\nestranha, enfim"; s.rating = 8.7;
   Channel l; l.name = "Canal"; l.url = "http://s/live/u/p/2.ts";
-  list.channels = {a, s, l};
+  list.channels = {a, s, l}; list.epgUrl = "http://g/a.xml,http://g/b.xml.gz";
   std::string path = "/tmp/360tv-source-test.m3u";
   CHECK(saveList(path, list));
   std::string saved; if (FILE* f = std::fopen(path.c_str(), "rb")) { char b[4096]; saved.assign(b, std::fread(b, 1, sizeof(b), f)); std::fclose(f); } std::remove(path.c_str());
   auto again = parseM3u(saved, 60000, true);
   auto cat = buildCatalog(again);
-  CHECK(again.channels.size() == 3 && again.channels[0].name == a.name && again.channels[0].agent == "Meu UA" && again.channels[1].plot == "Uma 'cidade' estranha, enfim");
+  CHECK(again.epgUrl == list.epgUrl && again.channels.size() == 3 && again.channels[0].name == a.name && again.channels[0].agent == "Meu UA" && again.channels[1].plot == "Uma 'cidade' estranha, enfim");
   CHECK(cat.live.size() == 1 && cat.movies.size() == 1 && cat.series.size() == 1 && cat.movies[0].year == 1999 && cat.series[0].show == 3 && cat.series[0].name == "Dark" && cat.series[0].year == 2017 && cat.series[0].star == 1);
   CHECK(parseM3u(saved).channels[1].show == 0);  // de fora ninguém marca série
   // Leitor aos pedaços, e o que não é lista.

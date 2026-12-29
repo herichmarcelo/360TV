@@ -26,7 +26,7 @@
     for (auto& v : views) v = View{};
     for (auto& s : shelves) s = Shelf{};
     ++listAge; detailOf = -1; detailAsked = false;
-    refeature();
+    refeature(); resetGuide();
     LOG("lista: %u itens%s; %u ao vivo, %u filmes, %u séries", (unsigned)list.channels.size(), list.truncated ? " (cortada)" : "", (unsigned)catalog.live.size(), (unsigned)catalog.movies.size(), (unsigned)catalog.series.size());
   }
   void startSource() {
@@ -39,7 +39,7 @@
     else if (config.mark == tv::fingerprint(config)) { list = tv::parseM3u(read(source.cache(dir)), tv::Source::most, true); kept = !list.channels.empty(); }
     catalog = tv::buildCatalog(list);
     index();
-    source.start(dir);
+    source.start(dir); guides.start(dir);
     long long now = (long long)std::time(nullptr);
     if (config.kind != tv::SourceConfig::File && (!kept || now < config.updated || now - config.updated > 86400)) source.load(config, false);
   }
@@ -83,6 +83,7 @@
     source.load(draft, true);
   }
   void forget(uint64_t now) {
+    if (config.kind == pane || (!draft.user.empty() && tv::queryValue(draft.guide, "username") == draft.user)) draft.guide.clear();
     if (pane == 1) draft.url.clear();
     else {
       // Os favoritos e o histórico guardam endereços com o usuário e a senha dentro.
@@ -151,9 +152,11 @@
   }
 
   // ------------------------------------------------------------ tela
-  struct Field { const char* name; std::string* value; bool secret; };
+  struct Field { const char* name; std::string* value; bool secret; const char* hint = "Aperte A para escrever"; };
   std::vector<Field> fields() {
-    if (pane == 1) return {{"Endereço da lista", &draft.url, false}};
+    Field guide{"Endereço do guia de programação (opcional)", &draft.guide, false, pane == config.kind && !list.epgUrl.empty() ? "Usando o guia que veio na lista" : "Aperte A para escrever"};
+    if (pane == 0) return {guide};
+    if (pane == 1) return {{"Endereço da lista", &draft.url, false}, guide};
     if (pane == 2) return {{"Servidor", &draft.server, false}, {"Usuário", &draft.user, false}, {"Senha", &draft.pass, true}};
     return {};
   }
@@ -196,6 +199,7 @@
     if (config.kind && config.updated) { label(SMALL, "Atualizada em " + dateText(config.updated, "%d/%m/%Y às %H:%M"), 54, y, MUTED, 316); y += 26; }
     if (config.kind == tv::SourceConfig::Xtream && config.expires) { label(SMALL, "Conta vence em " + dateText(config.expires, "%d/%m/%Y"), 54, y, config.expires - (long long)std::time(nullptr) < 5 * 86400 ? LIME : MUTED, 316); y += 26; }
     if (config.kind == tv::SourceConfig::Xtream && config.connections) { label(SMALL, "Telas ao mesmo tempo: " + std::to_string(config.connections), 54, y, MUTED, 316); y += 26; }
+    if (config.kind != tv::SourceConfig::Xtream && !guideUrls().empty()) { label(SMALL, guides.loading ? "Baixando o guia" : guide.count ? "Guia para " + std::to_string(guide.shows.size()) + (guide.shows.size() == 1 ? " canal" : " canais") : guideFailed ? "O guia não baixou" : "O guia não tem estes canais", 54, y, MUTED, 316); y += 26; }
     if (list.truncated) label(SMALL, "Lista cortada em 60 mil itens", 54, y, LIME, 316);
 
     panel(402, 134, 850, 504);
@@ -214,7 +218,7 @@
       gfx::rect(g, 428, top + 22, 798, 44, rgb(0x0b140e), 8);
       std::string shown;
       if (all[i].secret) for (size_t k = 0; k < std::min<size_t>(all[i].value->size(), 16); ++k) shown += "•"; else shown = *all[i].value;
-      label(BODY, shown.empty() ? "Aperte A para escrever" : shown, 444, top + 44, shown.empty() ? rgb(0xffffff, .38f) : WHITE, 760);
+      label(BODY, shown.empty() ? all[i].hint : shown, 444, top + 44, shown.empty() ? rgb(0xffffff, .38f) : WHITE, 760);
     }
     if (waiting) {
       float w = 160, x = 428 + (798 - w) * (.5f - .5f * std::cos(float(now % 2400) / 2400 * 6.2832f));

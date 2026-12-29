@@ -16,6 +16,8 @@ Pelo PC: abra o app uma vez, preencha o fonte.txt desta pasta e abra de novo.
     endereco=http://...           servidor=http://servidor.com:8080
                                   usuario=...
                                   senha=...
+O guia de programação vem do Xtream ou do endereço que a lista M3U traz. Se ela
+não trouxer, ponha um endereço XMLTV em guia= (pode ser .xml ou .xml.gz).
 O login fica nesta pasta sem proteção (fonte.txt, lista-guardada.m3u,
 favoritos.txt e assistidos.txt). Não compartilhe a pasta depois de usar.
 O lista.m3u que vem aqui só tem vídeos de licença aberta, para testar.

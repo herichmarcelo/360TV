@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "build": 8,
+      "version": "0.8",
+      "date": "29/12/2026",
+      "items": [
+        "Guia de programação: o que passa agora em cada canal, quanto falta para acabar e o que vem a seguir.",
+        "O guia vem do login Xtream ou do endereço que a lista M3U traz. Se ela não trouxer, dá para pôr um em Configurações."
+      ]
+    },
+    {
       "build": 7,
       "version": "0.7",
       "date": "29/12/2026",

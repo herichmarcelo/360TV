@@ -88,7 +88,7 @@ private:
     if (text.empty()) return;
     if (starts(text, "#EXTM3U")) {
       out.epgUrl = attribute(text, "x-tvg-url");
-      if (out.epgUrl.empty()) out.epgUrl = attribute(text, "url-tvg");
+      for (const char* key : {"url-tvg", "tvg-url"}) if (out.epgUrl.empty()) out.epgUrl = attribute(text, key);
     } else if (starts(text, "#EXTINF")) {
       next = {};
       next.seconds = std::max(0, std::atoi(std::string(text.substr(std::min<size_t>(8, text.size()), 12)).c_str()));

@@ -154,6 +154,7 @@
   // ------------------------------------------------------------ tela
   std::string keptNote(const Kept& k) {
     auto* t = keptTitle(k);
+    if (!t) if (auto a = airing(k.index); a.now) return "Agora: " + a.now->title;
     if (!t) return "Canal  •  " + groupLabel(primary(list.channels[(size_t)k.index].group));
     std::string out = k.type == Kept::Movie ? "Filme" : "Série";
     if (screen == HISTORIC && k.type == Kept::Show) {
@@ -235,6 +236,7 @@
       badge(c, X + 98, 173, 170, 96, BIG);
       label(H2, c.name, X, 332, WHITE, W);
       label(SMALL, groupLabel(primary(c.group)), X, 362, MUTED, W);
+      guideBox(k.index, X, 396, W, bottom - 14, false);
     }
     for (size_t i = 0; i < options.size(); ++i) button(options[i].name, options[i].icon, X, bottom + 50.f * i, W, 44, s.focus == Shelf::SIDE && s.side == (int)i, i == 0);
     const char* a = s.focus == Shelf::CATS ? "Abrir" : s.focus == Shelf::SIDE ? "Selecionar" : k.type == Kept::Show ? "Abrir a série" : "Assistir";

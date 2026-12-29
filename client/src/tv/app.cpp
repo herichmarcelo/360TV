@@ -27,6 +27,7 @@
 #include "tv/logos.hpp"
 #include "tv/updater.hpp"
 #include "tv/source.hpp"
+#include "tv/guide.hpp"
 #include "tv/update_key.hpp"
 
 extern "C" const unsigned char* tv_asset(const char* name, size_t* size);  // tools/tv-embed.py
@@ -113,11 +114,12 @@ struct App {
 #include "tv/app_update.inc"
 #include "tv/app_settings.inc"
 #include "tv/app_saved.inc"
+#include "tv/app_guide.inc"
 
   explicit App(gfx::Gfx& gfx, std::string folder) : g(gfx), dir(std::move(folder)) {}
   // Antes do SDL_Quit: as threads e o som dependem dele.
   void close() {
-    updater.close(); source.close(); stopSession(); closing.clear();
+    updater.close(); source.close(); guides.close(); stopSession(); closing.clear();
     logos.close(g); posters.close(g);
     LOG("capas: %u baixadas, %u guardadas, %u sem imagem", posters.downloaded, posters.fromDisk, posters.failed);
     LOG("logos: %u baixados, %u guardados, %u sem imagem", logos.downloaded, logos.fromDisk, logos.failed);
@@ -230,15 +232,22 @@ struct App {
     if (movie) { movieBar(now, c, failed || state == tv::State::Ended, paused, more); return; }
     badge(c, 52, 556, 104, 64, H2);
     char number[16]; std::snprintf(number, sizeof(number), "%03d", rank[(size_t)queue[(size_t)at]]);
-    label(TITLE, number, 180, 572, GREEN, 80);
-    label(TITLE, c.name, 244, 572, WHITE, 640);
-    label(BODY, groupLabel(primary(c.group)), 180, 606, MUTED, 400);
+    int index = queue[(size_t)at]; auto air = airing(index);
+    float line = air.now || air.next ? 560 : 572;
+    label(TITLE, number, 180, line, GREEN, 80);
+    label(TITLE, c.name, 244, line, WHITE, 640);
+    if (air.now) {
+      label(BODY, air.now->title, 180, 590, WHITE, 640);
+      guideBar(*air.now, 180, 606, 640);
+      label(SMALL, hour(air.now->start) + " às " + hour(air.now->stop) + (air.next ? "    A seguir: " + air.next->title : ""), 180, 628, MUTED, 1050);
+    } else if (air.next) label(BODY, "A seguir, às " + hour(air.next->start) + ": " + air.next->title, 180, 594, MUTED, 640);
+    else label(BODY, groupLabel(primary(c.group)), 180, 606, MUTED, 400);
     if (favorite(queue[(size_t)at])) icon(STAR, 1216, 572, 26, LIME);
     if (session && state == tv::State::Playing) {
       std::string info = std::to_string(session->width.load()) + "x" + std::to_string(session->height.load());
       if (session->live) info = "AO VIVO   " + info;
       if (!session->hasAudio) info = (session->soundUnsupported ? "Som sem suporte   " : "Sem som   ") + info;
-      label(BODY, info, 1232, 606, WHITE, 420, 2);
+      label(BODY, info, 1232, 602, WHITE, 400, 2);
     }
     footer({{'A', failed || state == tv::State::Ended ? "Tentar de novo" : paused ? "Continuar" : "Pausar"}, {'B', "Voltar"}, {'X', "Favoritar"}});
   }
@@ -454,9 +463,9 @@ struct App {
       label(TITLE, c->name, 934, 134, WHITE, 300);
       gfx::rect(g, 934, 154, 100, 26, rgb(0x5bdc12, .9f), 13); gfx::rect(g, 936, 156, 96, 22, rgb(0x0f2a0a), 11);
       gfx::rect(g, 944, 163, 8, 8, GREEN, 4); label(SMALL, "AO VIVO", 957, 167, WHITE, 80);
-      label(H2, groupLabel(primary(c->group)), 824, 214, WHITE, 410);
-      label(SMALL, "Sem guia de programação para este canal", 824, 246, MUTED, 410);
-      if (favorite(featured[(size_t)card])) { icon(STAR, 834, 310, 24, LIME); label(SMALL, "Nos seus favoritos", 854, 310, LIME, 300); }
+      if (favorite(featured[(size_t)card])) icon(STAR, 1054, 167, 22, LIME);
+      label(SMALL, groupLabel(primary(c->group)), 824, 202, MUTED, 410);
+      guideBox(featured[(size_t)card], 824, 234, 406, 328, false);
     } else {
       label(H2, "Coloque sua lista", 824, 136, WHITE, 400);
       label(SMALL, source.stage ? progressText() : "Abra Configurações e escolha de onde ela vem", 824, 170, MUTED, 410);
@@ -509,7 +518,9 @@ struct App {
       label(BODY, number, 308, y + 26, WHITE, 70);
       badge(c, 376, y + 6, 62, 40, BODY);
       bool star = favorite(index);
-      label(BODY, c.name, 452, y + 26, WHITE, star ? 254 : 284);
+      auto air = airing(index);
+      label(BODY, c.name, 452, y + (air.now ? 16 : 26), WHITE, star ? 254 : 284);
+      if (air.now) label(TINY, air.now->title, 452, y + 38, k == sel && inList ? WHITE : MUTED, star ? 254 : 284);
       if (star) icon(STAR, 728, y + 26, 20, LIME);
     }
     if (shown.empty()) label(BODY, list.channels.empty() ? "Coloque sua lista em Configurações" : "Nenhum canal aqui", 528, 368, MUTED, 440, 1);
@@ -520,10 +531,10 @@ struct App {
     const tv::Channel* c = shown.empty() ? nullptr : &list.channels[(size_t)shown[(size_t)sel]];
     preview(c, 784, 136, 466, 262);
     if (c) {
-      label(TITLE, c->name, 784, 430, WHITE, 466);
-      label(BODY, groupLabel(primary(c->group)), 784, 464, MUTED, 466);
-      section("Guia de programação", 784, 512);
-      label(SMALL, "Este canal ainda não tem guia.", 784, 546, MUTED, 466);
+      label(TITLE, c->name, 784, 424, WHITE, 466);
+      label(SMALL, groupLabel(primary(c->group)), 784, 453, MUTED, 466);
+      gfx::rect(g, 784, 470, 466, 1, rgb(0xffffff, .14f));
+      guideBox(shown[(size_t)sel], 784, 492, 466, 636, true);
     }
     footer({{'A', inList ? "Assistir" : "Abrir"}, {'B', "Voltar"}, {'X', "Favoritar"}}, "", true);
   }
@@ -711,6 +722,7 @@ int run() {
     if (frame == 90) { app.updater.healthy(); app.updater.check(); }
     app.updatePump(now);
     app.sourcePump(now);
+    app.guidePump(now);
     app.update(now);
     gfx::begin(g);
     app.logos.pump(g); app.posters.pump(g);

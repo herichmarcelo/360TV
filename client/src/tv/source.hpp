@@ -21,7 +21,7 @@
 namespace tv {
 struct SourceConfig {
   enum Kind { File, M3u, Xtream } kind = File;
-  std::string url, server, user, pass;
+  std::string url, server, user, pass, guide;  // guide: XMLTV escolhido pela pessoa; vazio = o que a lista indicar
   long long updated = 0, expires = 0;  // segundos desde 1970; 0 = nunca / não informado
   int connections = 0;
   std::string mark;  // de qual endereço ou login é a cópia guardada
@@ -104,6 +104,7 @@ inline SourceConfig parseConfig(const std::string& text) {
     auto key = lower(trim(std::string_view(row).substr(0, eq))); std::string v(trim(std::string_view(row).substr(eq + 1)));
     if (key == "fonte") kind = lower(v);
     else if (key == "endereco") c.url = v;
+    else if (key == "guia") c.guide = v;
     else if (key == "servidor") c.server = v;
     else if (key == "usuario") c.user = v;
     else if (key == "senha") c.pass = v;
@@ -119,7 +120,7 @@ inline SourceConfig parseConfig(const std::string& text) {
 }
 inline std::string configText(const SourceConfig& c) {
   static const char* kinds[] = {"arquivo", "m3u", "xtream"};
-  return std::string("# 360TV: de onde vem a sua lista. fonte = arquivo, m3u ou xtream\r\nfonte=") + kinds[c.kind] + "\r\nendereco=" + c.url + "\r\nservidor=" + c.server + "\r\nusuario=" + c.user +
+  return std::string("# 360TV: de onde vem a sua lista. fonte = arquivo, m3u ou xtream\r\nfonte=") + kinds[c.kind] + "\r\nendereco=" + c.url + "\r\nguia=" + c.guide + "\r\nservidor=" + c.server + "\r\nusuario=" + c.user +
          "\r\nsenha=" + c.pass + "\r\natualizada=" + std::to_string(c.updated) + "\r\nvence=" + std::to_string(c.expires) + "\r\nconexoes=" + std::to_string(c.connections) + "\r\ncopia=" + c.mark + "\r\n";
 }
 // Grava ao lado e troca no fim: desligar no meio não estraga o que já havia.
@@ -136,8 +137,9 @@ inline bool replaceFile(const std::string& path, const std::function<bool(FILE*)
 // A cópia guardada é uma M3U comum, com o que veio do Xtream em atributos próprios (x-...).
 inline bool saveList(const std::string& path, const Playlist& list) {
   return replaceFile(path, [&](FILE* f) {
-    std::string row = "#EXTM3U\n";
+    std::string row = "#EXTM3U";
     auto attr = [&](const char* key, std::string v) { if (v.empty()) return; for (char& c : v) if (c == '"') c = '\''; else if ((unsigned char)c < 32) c = ' '; row += ' '; row += key; row += "=\"" + v + "\""; };
+    attr("x-tvg-url", list.epgUrl); row += "\n";
     for (auto& c : list.channels) {
       row += "#EXTINF:" + std::to_string(c.seconds > 0 ? c.seconds : -1);
       attr("tvg-id", c.epg); attr("tvg-logo", c.logo); attr("group-title", c.group);
@@ -276,7 +278,7 @@ private:
         else if (loginFrom(r->config.url, login)) {  // tenta o caminho melhor; se o painel não tiver, vai de M3U
           login.kind = SourceConfig::Xtream; r->config = login;
           r->ok = xtream(http, *r);
-          if (!r->ok && !halt) { auto keep = r->config.url; r->config = {}; r->config.kind = SourceConfig::M3u; r->config.url = keep; r->list = {}; r->error.clear(); stage = 1; count = 0; r->ok = m3u(http, *r); }
+          if (!r->ok && !halt) { auto keep = r->config.url, guide = r->config.guide; r->config = {}; r->config.guide = guide; r->config.kind = SourceConfig::M3u; r->config.url = keep; r->list = {}; r->error.clear(); stage = 1; count = 0; r->ok = m3u(http, *r); }
         } else r->ok = m3u(http, *r);
         if (r->ok && !halt) {
           stage = 5;
