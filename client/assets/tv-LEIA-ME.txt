@@ -1,0 +1,37 @@
+360TV - IPTV para Xbox 360 desbloqueado
+
+INSTALAR
+Copie esta pasta inteira para Usb0:\Apps\360TV (pendrive FAT32) ou
+Hdd1:\Apps\360TV (FTP em modo binário) e abra o default.xex.
+default.xex e 360tv.xex precisam estar juntos. Confira a data e a hora do Xbox.
+
+ATUALIZAR POR CÓPIA
+Se você usa um lista.m3u seu, não copie o desta pasta por cima.
+
+SUA LISTA
+Abra Configurações e escolha Endereço M3U ou Login Xtream. No teclado, A
+digita, X apaga, Y troca maiúsculas e START termina.
+Pelo PC: abra o app uma vez, preencha o fonte.txt desta pasta e abra de novo.
+    fonte=m3u                     fonte=xtream
+    endereco=http://...           servidor=http://servidor.com:8080
+                                  usuario=...
+                                  senha=...
+O login fica nesta pasta sem proteção (fonte.txt, lista-guardada.m3u,
+favoritos.txt e assistidos.txt). Não compartilhe a pasta depois de usar.
+O lista.m3u que vem aqui só tem vídeos de licença aberta, para testar.
+
+CONTROLE
+A abre ou pausa, B volta, X favorita, LB e RB trocam de aba.
+No canal: cima e baixo trocam. No filme: esquerda e direita andam 15 segundos.
+Na série: Y vai para o próximo episódio.
+
+PROBLEMAS
+Antes de abrir de novo, guarde os arquivos .log desta pasta e conte em
+https://github.com/herichmarcelo/360TV/issues
+Não envie o fonte.txt nem as listas.
+Tela preta: crie aqui um arquivo video-driver.txt com só a palavra safe.
+
+CRÉDITOS
+Feito sobre o Tube360, de Pedro Henrique Quadro (MIT). Tears of Steel, Sintel,
+Big Buck Bunny, Elephants Dream e Caminandes: Blender Foundation (Creative
+Commons Atribuição). Pioneer One: Creative Commons.

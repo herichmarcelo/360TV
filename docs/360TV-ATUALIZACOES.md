@@ -8,9 +8,8 @@
 ## Lançar uma versão
 
 1. Acrescente a versão no topo de `client/assets/tv/novidades.json`, com `build` maior que todos os anteriores.
-2. `TV_UPDATE_URL=https://github.com/DONO/REPO/releases/latest/download/ tools/tv-xbox.sh`
-3. `python3 tools/tv-release.py --key ~/.config/360tv/atualizacao.pem --xex client/build-x360/360tv.xex --out saida --repo DONO/REPO`
-4. Crie a release `vVERSÃO` no GitHub com os três arquivos de `saida`.
+2. `tools/tv-pacote.sh DONO/REPO` compila e deixa os arquivos em `saida/`.
+3. `tools/tv-publicar.sh DONO/REPO` envia o código, cria a release `vVERSÃO` e atualiza o site.
 
 A chave privada nunca entra no repositório. Sem ela não há como atualizar quem já tem o app: guarde uma cópia.
 O lançador não se atualiza sozinho.

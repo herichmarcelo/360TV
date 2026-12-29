@@ -36,3 +36,5 @@ design/
 
 # vídeo de lançamento do site: vai só para a VPS, não para o repositório
 site/src/assets/demo.mp4
+/saida/
+/_site/
