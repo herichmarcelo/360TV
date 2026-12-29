@@ -4,6 +4,7 @@
   enum Focus { F_CATS, F_GRID, F_SIDE, F_EPS };
   struct View {
     bool series = false, open = false;   // open = série aberta (três colunas)
+    int back = -1;                       // veio de Favoritos ou Histórico: B volta para lá
     std::vector<Cat> cats;
     int cat = 0, catTop = 0, sel = 0, side = 0;
     Focus focus = F_CATS;
@@ -37,12 +38,14 @@
   }
   void remember(uint64_t now) {
     savedAt = now;
-    if (!session || queue.empty() || !list.channels[(size_t)queue[(size_t)at]].vod || !(session->duration > 0) || !playedAt) return;
-    double pos = session->state == tv::State::Ended ? session->duration.load() : session->position();
-    if (pos < 15) return;
-    const auto& url = list.channels[(size_t)queue[(size_t)at]].url;
+    if (!session || playing < 0 || !playedAt) return;
+    const auto& c = list.channels[(size_t)playing];
+    if (c.vod ? !(session->duration > 0) : now - playedAt < 30000) return;  // quem só passa pelos canais não enche o histórico
+    double pos = !c.vod ? 0 : session->state == tv::State::Ended ? session->duration.load() : session->position();
+    if (c.vod && pos < 15) return;
+    std::string url = c.url;
     history.erase(std::remove_if(history.begin(), history.end(), [&](auto& s) { return s.url == url; }), history.end());
-    history.insert(history.begin(), {url, pos, session->duration});
+    history.insert(history.begin(), {url, pos, c.vod ? session->duration.load() : 0});
     if (history.size() > 300) history.pop_back();
     saveHistory();
   }
@@ -94,7 +97,7 @@
   void openCatalog(bool series) {
     screen = series ? SHOWS : MOVIES;
     auto& v = view();
-    v.series = series; v.open = false; v.side = 0;
+    v.series = series; v.open = false; v.side = 0; v.back = -1;
     buildCats(v);
     v.focus = titles(v).empty() ? F_CATS : F_GRID;
   }
@@ -148,7 +151,7 @@
     for (int i = 0; i < 6; ++i) {
       float x = 27 + i * 205.f, w = 201;
       if (i == active) focus(x, 84, w, 40, 8); else panel(x, 84, w, 40, 8);
-      Color c = i < 3 || i == 5 ? WHITE : rgb(0xffffff, .45f);  // Favoritos e Histórico ainda não abrem
+      Color c = WHITE;
       float t = gfx::textWidth(g, BODY, items[i].name), left = x + (w - t - 38) / 2;
       icon(items[i].icon, left + 13, 104, 26, c);
       label(BODY, items[i].name, left + 38, 104, c, 150);
@@ -426,9 +429,9 @@
 
   // ------------------------------------------------------------ controle
   void step(int by, uint64_t now) { at += by; resumeAt = 0; if (const Seen* s = seen(queue[(size_t)at]); s && !s->done()) resumeAt = s->at; tune(now, 0); }
-  void shoulder(int by) {  // LB e RB: TV ao Vivo, Filmes, Séries, Configurações
-    int to = ((screen == LIVE ? 0 : screen == MOVIES ? 1 : screen == SHOWS ? 2 : 3) + by + 4) % 4;
-    if (to == 0) openLive(0); else if (to == 3) openSettings(); else openCatalog(to == 2);
+  void shoulder(int by) {  // LB e RB passam pelas seis abas
+    int to = ((screen == LIVE ? 0 : screen == MOVIES ? 1 : screen == SHOWS ? 2 : screen == FAVORITES ? 3 : screen == HISTORIC ? 4 : 5) + by + 6) % 6;
+    if (to == 0) openLive(0); else if (to < 3) openCatalog(to == 2); else if (to < 5) openShelf(to == 4); else openSettings();
   }
   void star(View& v, uint64_t now) { if (auto* t = current(v)) toggleFavorite(starOf(*t), now, t->name); }
   void act(View& v, uint64_t now) {
@@ -449,6 +452,7 @@
       return;
     }
     pick(v);
+    if (b && v.open && v.back >= 0) { screen = (Screen)v.back; v.back = -1; v.open = false; buildShelf(); return; }
     if (x) { star(v, now); return; }
     int n = (int)v.cats[(size_t)v.cat].items.size();
     if (v.focus == F_CATS) {

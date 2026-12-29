@@ -84,7 +84,7 @@ struct App {
   Input in;
   bool quit = false;
 
-  enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS, ABOUT, SETTINGS } screen = HOME;
+  enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS, ABOUT, SETTINGS, FAVORITES, HISTORIC } screen = HOME;
   enum Zone { MENU, CATS, ROW } zone = MENU;
   int menu = 0, cat = 0, card = 0;
   std::vector<int> featured;
@@ -100,7 +100,7 @@ struct App {
   std::unique_ptr<tv::Session> session;
   std::vector<std::unique_ptr<tv::Session>> closing;
   std::vector<int> queue;
-  int at = 0;
+  int at = 0, playing = -1;  // playing = item da sessão aberta; at já pode ser o próximo
   Screen origin = HOME;
   SDL_AudioStream* audio = nullptr;
   gfx::Video video;
@@ -112,6 +112,7 @@ struct App {
 #include "tv/app_catalog.inc"
 #include "tv/app_update.inc"
 #include "tv/app_settings.inc"
+#include "tv/app_saved.inc"
 
   explicit App(gfx::Gfx& gfx, std::string folder) : g(gfx), dir(std::move(folder)) {}
   // Antes do SDL_Quit: as threads e o som dependem dele.
@@ -152,6 +153,7 @@ struct App {
       pick(v); aim(v, v.series ? (size_t)item : 0);
       return;
     }
+    if (origin == FAVORITES || origin == HISTORIC) { backToShelf(); return; }
     if (origin == HOME) { if (at < (int)featured.size()) card = at; }
     else { filter(); if (at < (int)shown.size()) sel = at; if (shown.empty()) inList = false; }
   }
@@ -163,7 +165,7 @@ struct App {
       const auto& c = list.channels[(size_t)queue[(size_t)at]];
       LOG("player: abrindo canal %d", queue[(size_t)at] + 1);
       session = std::make_unique<tv::Session>(tvnet::Request{c.url, c.agent, c.referrer}, audio, 4, c.vod ? resumeAt : 0);
-      startAt = 0;
+      startAt = 0; playing = queue[(size_t)at];
     }
     if (!session) return;
     if (seekWant >= 0 && now >= seekAt) { session->seek(seekWant); seekWant = -1; }
@@ -528,7 +530,7 @@ struct App {
   void draw(uint64_t now) {
     // O fundo é do tamanho do canvas; em TV 4:3 ele estica junto com a margem de segurança.
     gfx::image(g, background, 0, 0, 1280, 720);
-    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else if (screen == ABOUT) about(); else if (screen == SETTINGS) settings(now); else catalogScreen();
+    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else if (screen == ABOUT) about(); else if (screen == SETTINGS) settings(now); else if (shelfOn()) savedScreen(); else catalogScreen();
     if (dialog) drawDialog(now);
     if (typing) drawKeyboard(now);
     if (now < toastUntil) {
@@ -549,6 +551,7 @@ struct App {
     if (screen == SETTINGS && (waiting || inForm || !(lb || rb))) { settingsInput(now, up, down, left, right, a, b); return; }
     if (screen == ABOUT) { aboutInput(up, down, a, b); return; }
     if ((lb || rb) && screen != PLAYER && screen != HOME) { shoulder(rb ? 1 : -1); return; }
+    if (shelfOn()) { shelfInput(now, up, down, left, right, a, b, x); return; }
     if (screen == MOVIES || screen == SHOWS) { catalogInput(now, up, down, left, right, a, b, x); return; }
     if (screen == PLAYER && vod()) {
       if (b) { leave(); return; }
@@ -589,7 +592,8 @@ struct App {
           if (menu == 0) openLive(0);
           else if (menu == 1) openCatalog(false);
           else if (menu == 2) openCatalog(true);
-          else if (menu == 4) openLive(1);
+          else if (menu == 4) openShelf(false);
+          else if (menu == 5) openShelf(true);
           else if (menu == 6) openSettings();
           else if (menu == 7) { screen = ABOUT; newsTop = 0; }
           else say("Essa tela ainda está sendo feita", now);

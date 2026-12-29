@@ -1,6 +1,16 @@
 {
   "changes": [
     {
+      "build": 7,
+      "version": "0.7",
+      "date": "29/12/2026",
+      "items": [
+        "Aba Favoritos: canais, filmes e séries que você marcou, num lugar só.",
+        "Aba Histórico: o que você assistiu por último, com o ponto em que parou. Dá para tirar um item ou limpar tudo.",
+        "Corrigido: ao pular para o próximo episódio, ele podia aparecer como assistido sem ter tocado."
+      ]
+    },
+    {
       "build": 6,
       "version": "0.6",
       "date": "29/12/2026",

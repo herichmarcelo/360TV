@@ -24,6 +24,7 @@
     std::sort(groups.begin() + 2, groups.end(), [](auto& a, auto& b) { return groupLabel(a) < groupLabel(b); });
     group = sel = top = groupTop = card = 0; kind = -1; inList = false; shown.clear();
     for (auto& v : views) v = View{};
+    for (auto& s : shelves) s = Shelf{};
     ++listAge; detailOf = -1; detailAsked = false;
     refeature();
     LOG("lista: %u itens%s; %u ao vivo, %u filmes, %u séries", (unsigned)list.channels.size(), list.truncated ? " (cortada)" : "", (unsigned)catalog.live.size(), (unsigned)catalog.movies.size(), (unsigned)catalog.series.size());
@@ -137,14 +138,16 @@
         t.info = 2;
       }
     }
-    if (config.kind != tv::SourceConfig::Xtream || (screen != MOVIES && screen != SHOWS)) return;
-    auto& v = view(); auto* t = current(v);
+    if (config.kind != tv::SourceConfig::Xtream) return;
+    tv::Title* t = nullptr; bool series = false;
+    if (screen == MOVIES || screen == SHOWS) { series = view().series; t = current(view()); }
+    else if (shelfOn()) { if (auto* k = chosen()) { series = k->type == Kept::Show; t = keptTitle(*k); } }
     if (!t) return;
-    int at = int(t - titles(v).data());
-    if (at != detailOf || v.series != detailSeries) { detailOf = at; detailSeries = v.series; detailSince = now; detailAsked = false; }
-    if (t->info || detailAsked || now - detailSince < 350 || (v.series && !t->show)) return;  // quem passa depressa não pede nada
+    int at = int(t - (series ? catalog.series : catalog.movies).data());
+    if (at != detailOf || series != detailSeries) { detailOf = at; detailSeries = series; detailSince = now; detailAsked = false; }
+    if (t->info || detailAsked || now - detailSince < 350 || (series && !t->show)) return;  // quem passa depressa não pede nada
     detailAsked = true;
-    source.ask(config, at, v.series, t->show, v.series ? "" : movieId(list.channels[(size_t)t->items[0].index].url), t->name, listAge);
+    source.ask(config, at, series, t->show, series ? "" : movieId(list.channels[(size_t)t->items[0].index].url), t->name, listAge);
   }
 
   // ------------------------------------------------------------ tela
