@@ -14,7 +14,8 @@ cp client/build-x360/360tv.xex client/assets/inter-{300,400,600,700}.ttf LICENSE
 cp client/assets/OFL-Inter.txt saida/360TV/
 cp client/assets/tv-lista.m3u saida/360TV/lista.m3u
 sed 's/$/\r/' client/assets/tv-LEIA-ME.txt > saida/360TV/LEIA-ME.txt
-(cd saida && python3 -m zipfile -c 360TV.zip 360TV)
+cp -r client/assets/capa-aurora saida/
+(cd saida && python3 -m zipfile -c 360TV.zip 360TV capa-aurora)
 python3 - <<'E'
 import json
 c = json.load(open('client/assets/tv/novidades.json', encoding='utf-8'))['changes'][0]
