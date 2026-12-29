@@ -12,7 +12,9 @@
 
 - Canais ao vivo em HLS e MPEG-TS; filmes e episódios em MP4 e MKV (H.264, com som AAC, AC3 ou MP3).
 - Lista por arquivo `lista.m3u`, endereço M3U ou login Xtream, com teclado na tela.
-- Séries por temporada, continuar de onde parou, favoritos, capas e logos. Sinopse e nota em servidores Xtream.
+- Busca por nome ou número do canal, favoritos e histórico.
+- Guia de programação (XMLTV ou do servidor Xtream), com o que passa agora em cada canal.
+- Séries por temporada, continuar de onde parou, capas e logos. Sinopse e nota em servidores Xtream.
 - Aviso de versão nova com o que mudou. As atualizações são assinadas, e o app volta sozinho para a anterior se a nova não abrir.
 
 O 360TV não traz canais. Use listas de conteúdo que você tem direito de assistir.
