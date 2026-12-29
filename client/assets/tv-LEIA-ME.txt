@@ -23,7 +23,7 @@ favoritos.txt e assistidos.txt). Não compartilhe a pasta depois de usar.
 O lista.m3u que vem aqui só tem vídeos de licença aberta, para testar.
 
 CONTROLE
-A abre ou pausa, B volta, X favorita, LB e RB trocam de aba.
+A abre ou pausa, B volta, X favorita, Y busca, LB e RB trocam de aba.
 No canal: cima e baixo trocam. No filme: esquerda e direita andam 15 segundos.
 Na série: Y vai para o próximo episódio.
 

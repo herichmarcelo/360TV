@@ -5,9 +5,9 @@
     int cat = 0, sel = 0, top = 0, side = 0, missing = 0;  // missing = guardados que não estão na lista de agora
     enum { CATS, LIST, SIDE } focus = CATS;
     bool sure = false;
-  } shelves[2];
-  bool shelfOn() const { return screen == FAVORITES || screen == HISTORIC; }
-  Shelf& shelf() { return shelves[screen == HISTORIC ? 1 : 0]; }
+  } shelves[3];  // favoritos, histórico e resultado da busca
+  bool shelfOn() const { return screen == FAVORITES || screen == HISTORIC || screen == SEARCHING; }
+  Shelf& shelf() { return shelves[screen == HISTORIC ? 1 : screen == SEARCHING ? 2 : 0]; }
   struct ShelfCat { const char* name; int icon; };
   std::vector<ShelfCat> shelfCats() const {
     if (screen == FAVORITES) return {{"Tudo", STAR}, {"Canais", TV}, {"Filmes", FILM}, {"Séries", SERIES}};
@@ -22,6 +22,7 @@
   Kept* chosen() { auto& s = shelf(); return s.rows.empty() ? nullptr : &s.rows[(size_t)s.sel]; }
 
   void buildShelf() {
+    if (screen == SEARCHING) { searchNow(); return; }
     auto& s = shelf();
     s.all.clear(); s.missing = 0;
     auto each = [&](auto&& take) {
@@ -82,7 +83,8 @@
       if (part) out.push_back({"Assistir do Começo", ARROW, K_START});
     }
     if (screen == FAVORITES) out.push_back({"Tirar dos Favoritos", STAR, K_STAR});
-    else { out.push_back({favorite(keptChannel(k)) ? "Tirar dos Favoritos" : "Adicionar aos Favoritos", STAR, K_STAR}); out.push_back({"Tirar do Histórico", WARN, K_REMOVE}); }
+    else out.push_back({favorite(keptChannel(k)) ? "Tirar dos Favoritos" : "Adicionar aos Favoritos", STAR, K_STAR});
+    if (screen == HISTORIC) out.push_back({"Tirar do Histórico", WARN, K_REMOVE});
     return out;
   }
   void doKept(int action, uint64_t now) {
@@ -166,13 +168,14 @@
     if (!t->group.empty()) out += "  •  " + groupLabel(t->group);
     return out;
   }
-  void savedScreen() {
-    bool past = screen == HISTORIC;
+  void savedScreen(uint64_t now) {
+    bool past = screen == HISTORIC, finding = screen == SEARCHING;
     auto& s = shelf(); auto cats = shelfCats();
-    header(past ? "Histórico" : "Favoritos");
-    tabs(past ? 4 : 3);
+    header(finding ? "Busca" : past ? "Histórico" : "Favoritos");
+    tabs(finding ? -1 : past ? 4 : 3);
     panel(27, 134, 228, 504);
-    for (int i = 0; i < (int)cats.size(); ++i) {
+    if (finding) drawSearchKeys(now);
+    else for (int i = 0; i < (int)cats.size(); ++i) {
       float y = 139 + i * 45 + (i == 5 ? 12 : 0);
       if (i == s.cat && s.focus == Shelf::CATS) focus(32, y, 218, 42);
       else if (i == s.cat) { gfx::rect(g, 32, y, 218, 42, rgb(0x5bdc12, .8f), 10); gfx::vgrad(g, 33, y + 1, 216, 40, rgb(0x1d4a10), rgb(0x0f2a0a), 9); }
@@ -182,6 +185,8 @@
     }
     if (s.missing) lines(TINY, s.missing == 1 ? "1 item guardado não está na lista de agora." : std::to_string(s.missing) + " itens guardados não estão na lista de agora.", 44, 584, 20, MUTED, 196, 3);
     std::string count = std::to_string(s.all.size()) + (past ? " no histórico" : s.all.size() == 1 ? " favorito" : " favoritos");
+    if (finding) count = !searchTotal ? "" : searchTotal > s.all.size() ? "Mostrando " + std::to_string(s.all.size()) + " de " + std::to_string(searchTotal) : std::to_string(searchTotal) + (searchTotal == 1 ? " resultado" : " resultados");
+    bool typingName = finding && s.focus == Shelf::CATS;
     panel(268, 134, 602, 504);
     if (s.cat == 5) {
       icon(WARN, 569, 290, 56, LIME);
@@ -191,11 +196,16 @@
       footer({{'A', "Selecionar"}, {'B', "Voltar"}}, count, true);
       return;
     }
+    if (s.rows.empty() && finding) {
+      searchEmpty();
+      footer({{'A', "Digitar"}, {'X', "Apagar"}, {'Y', "Espaço"}, {'B', "Voltar"}}, count, true);
+      return;
+    }
     if (s.rows.empty()) {
       icon(cats[(size_t)s.cat].icon, 569, 300, 56, GREEN);
       label(TITLE, past ? "Nada por aqui ainda" : "Nenhum favorito aqui", 569, 362, WHITE, 540, 1);
       lines(BODY, past ? "Canais entram depois de meio minuto, e filmes e séries depois de 15 segundos." : "Aperte X em cima de um canal, filme ou série para guardar aqui.", 569, 404, 28, MUTED, 500, 2, 1);
-      footer({{'A', "Abrir"}, {'B', "Voltar"}}, count, true);
+      footer({{'A', "Abrir"}, {'B', "Voltar"}, {'Y', "Buscar"}}, count, true);
       return;
     }
     const int visible = 7;
@@ -210,7 +220,7 @@
       if (t) thumb(c, *t, 282, y + 6, 94, 54); else badge(c, 282, y + 6, 94, 54, H2);
       const Seen* h = k.seen >= 0 ? &history[(size_t)k.seen] : k.type == Kept::Movie ? seen(t->items[0].index) : nullptr;
       if (h && h->total <= 0) h = nullptr;
-      bool star = past && favorite(keptChannel(k));
+      bool star = (past || finding) && favorite(keptChannel(k));
       label(BODY, t ? t->name : c.name, 392, y + 22, WHITE, star ? 408 : 440);
       if (star) icon(STAR, 836, y + 22, 20, on ? WHITE : LIME);
       std::string right = !h ? "" : h->done() ? "Assistido" : "Parou em " + std::to_string(std::max(1, int(h->at / 60))) + " min";
@@ -239,6 +249,7 @@
       guideBox(k.index, X, 396, W, bottom - 14, false);
     }
     for (size_t i = 0; i < options.size(); ++i) button(options[i].name, options[i].icon, X, bottom + 50.f * i, W, 44, s.focus == Shelf::SIDE && s.side == (int)i, i == 0);
+    if (typingName) { footer({{'A', "Digitar"}, {'X', "Apagar"}, {'Y', "Espaço"}, {'B', "Voltar"}}, count, true); return; }
     const char* a = s.focus == Shelf::CATS ? "Abrir" : s.focus == Shelf::SIDE ? "Selecionar" : k.type == Kept::Show ? "Abrir a série" : "Assistir";
-    footer({{'A', a}, {'B', "Voltar"}, {'X', favorite(keptChannel(k)) ? "Tirar favorito" : "Favoritar"}}, count, true);
+    footer({{'A', a}, {'B', "Voltar"}, {'X', favorite(keptChannel(k)) ? "Tirar favorito" : "Favoritar"}, {'Y', finding ? "Digitar" : "Buscar"}}, count, true);
   }

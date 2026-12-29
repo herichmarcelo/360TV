@@ -28,6 +28,7 @@
 #include "tv/updater.hpp"
 #include "tv/source.hpp"
 #include "tv/guide.hpp"
+#include "tv/search.hpp"
 #include "tv/update_key.hpp"
 
 extern "C" const unsigned char* tv_asset(const char* name, size_t* size);  // tools/tv-embed.py
@@ -85,7 +86,7 @@ struct App {
   Input in;
   bool quit = false;
 
-  enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS, ABOUT, SETTINGS, FAVORITES, HISTORIC } screen = HOME;
+  enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS, ABOUT, SETTINGS, FAVORITES, HISTORIC, SEARCHING } screen = HOME;
   enum Zone { MENU, CATS, ROW } zone = MENU;
   int menu = 0, cat = 0, card = 0;
   std::vector<int> featured;
@@ -115,6 +116,7 @@ struct App {
 #include "tv/app_settings.inc"
 #include "tv/app_saved.inc"
 #include "tv/app_guide.inc"
+#include "tv/app_search.inc"
 
   explicit App(gfx::Gfx& gfx, std::string folder) : g(gfx), dir(std::move(folder)) {}
   // Antes do SDL_Quit: as threads e o som dependem dele.
@@ -155,7 +157,7 @@ struct App {
       pick(v); aim(v, v.series ? (size_t)item : 0);
       return;
     }
-    if (origin == FAVORITES || origin == HISTORIC) { backToShelf(); return; }
+    if (origin == FAVORITES || origin == HISTORIC || origin == SEARCHING) { backToShelf(); return; }
     if (origin == HOME) { if (at < (int)featured.size()) card = at; }
     else { filter(); if (at < (int)shown.size()) sel = at; if (shown.empty()) inList = false; }
   }
@@ -490,8 +492,8 @@ struct App {
     }
     if (first > 0) icon(ARROW, 288, 585, -18, WHITE);
     if (first + 7 < (int)featured.size()) icon(ARROW, 1262, 585, 18, WHITE);
-    if (zone == ROW) footer({{'A', "Assistir"}, {'B', "Voltar"}, {'X', "Favoritar"}});
-    else footer({{'A', "Selecionar"}, {'B', zone == MENU ? "Sair" : "Voltar"}});
+    if (zone == ROW) footer({{'A', "Assistir"}, {'B', "Voltar"}, {'X', "Favoritar"}, {'Y', "Buscar"}});
+    else footer({{'A', "Selecionar"}, {'B', zone == MENU ? "Sair" : "Voltar"}, {'Y', "Buscar"}});
   }
   void live() {
     header(kind >= 0 ? "Categoria" : "TV ao Vivo");
@@ -536,12 +538,12 @@ struct App {
       gfx::rect(g, 784, 470, 466, 1, rgb(0xffffff, .14f));
       guideBox(shown[(size_t)sel], 784, 492, 466, 636, true);
     }
-    footer({{'A', inList ? "Assistir" : "Abrir"}, {'B', "Voltar"}, {'X', "Favoritar"}}, "", true);
+    footer({{'A', inList ? "Assistir" : "Abrir"}, {'B', "Voltar"}, {'X', "Favoritar"}, {'Y', "Buscar"}}, "", true);
   }
   void draw(uint64_t now) {
     // O fundo é do tamanho do canvas; em TV 4:3 ele estica junto com a margem de segurança.
     gfx::image(g, background, 0, 0, 1280, 720);
-    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else if (screen == ABOUT) about(); else if (screen == SETTINGS) settings(now); else if (shelfOn()) savedScreen(); else catalogScreen();
+    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else if (screen == ABOUT) about(); else if (screen == SETTINGS) settings(now); else if (shelfOn()) savedScreen(now); else catalogScreen();
     if (dialog) drawDialog(now);
     if (typing) drawKeyboard(now);
     if (now < toastUntil) {
@@ -562,6 +564,9 @@ struct App {
     if (screen == SETTINGS && (waiting || inForm || !(lb || rb))) { settingsInput(now, up, down, left, right, a, b); return; }
     if (screen == ABOUT) { aboutInput(up, down, a, b); return; }
     if ((lb || rb) && screen != PLAYER && screen != HOME) { shoulder(rb ? 1 : -1); return; }
+    if (screen == SEARCHING && shelf().focus == Shelf::CATS) { searchKeysInput(up, down, left, right, a, b, x, y, start); return; }
+    if (y && screen == SEARCHING) { shelf().focus = Shelf::CATS; return; }
+    if (y && screen != PLAYER) { openSearch(); return; }
     if (shelfOn()) { shelfInput(now, up, down, left, right, a, b, x); return; }
     if (screen == MOVIES || screen == SHOWS) { catalogInput(now, up, down, left, right, a, b, x); return; }
     if (screen == PLAYER && vod()) {
@@ -723,6 +728,7 @@ int run() {
     app.updatePump(now);
     app.sourcePump(now);
     app.guidePump(now);
+    app.searchPump();
     app.update(now);
     gfx::begin(g);
     app.logos.pump(g); app.posters.pump(g);

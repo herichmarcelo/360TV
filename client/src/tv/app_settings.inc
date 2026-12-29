@@ -25,6 +25,7 @@
     group = sel = top = groupTop = card = 0; kind = -1; inList = false; shown.clear();
     for (auto& v : views) v = View{};
     for (auto& s : shelves) s = Shelf{};
+    forgetNames();
     ++listAge; detailOf = -1; detailAsked = false;
     refeature(); resetGuide();
     LOG("lista: %u itens%s; %u ao vivo, %u filmes, %u séries", (unsigned)list.channels.size(), list.truncated ? " (cortada)" : "", (unsigned)catalog.live.size(), (unsigned)catalog.movies.size(), (unsigned)catalog.series.size());

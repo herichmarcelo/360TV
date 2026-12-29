@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "build": 9,
+      "version": "0.9",
+      "date": "29/12/2026",
+      "items": [
+        "Busca: aperte Y e escreva parte do nome. Canais, filmes e séries aparecem enquanto você digita, sem ligar para acento.",
+        "Também dá para buscar pelo número do canal."
+      ]
+    },
+    {
       "build": 8,
       "version": "0.8",
       "date": "29/12/2026",

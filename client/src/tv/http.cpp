@@ -71,7 +71,7 @@ Reply Http::get(const Request& request, const std::atomic_bool& stop, const Sink
   set(CURLOPT_SSL_VERIFYPEER, 1L);
   set(CURLOPT_SSL_VERIFYHOST, 2L);
   set(CURLOPT_HTTP_VERSION, long(CURL_HTTP_VERSION_1_1));
-  set(CURLOPT_USERAGENT, request.agent.empty() ? "360TV/0.8" : request.agent.c_str());
+  set(CURLOPT_USERAGENT, request.agent.empty() ? "360TV/0.9" : request.agent.c_str());
   if (!request.referrer.empty()) set(CURLOPT_REFERER, request.referrer.c_str());
   if (request.offset > 0) set(CURLOPT_RANGE, range.c_str());
   set(CURLOPT_CONNECTTIMEOUT_MS, 10000L);

@@ -268,12 +268,12 @@
       label(TITLE, v.series ? "Sua lista ainda não tem séries" : "Sua lista ainda não tem filmes", 640, 348, WHITE, 740, 1);
       lines(BODY, v.series ? "Aqui entram os episódios em MP4 ou MKV, com nome do tipo Série S01E02." : "Aqui entram os vídeos em MP4 ou MKV que vierem na sua lista M3U.", 640, 392, 28, MUTED, 700, 2, 1);
       button(v.series ? "Ver canais de séries" : "Ver canais de filmes", TV, 470, 446, 340, 46, true, true);
-      footer({{'A', "Abrir"}, {'B', "Voltar"}}, count, true);
+      footer({{'A', "Abrir"}, {'B', "Voltar"}, {'Y', "Buscar"}}, count, true);
       return;
     }
     if (v.open) opened(v); else browse(v);
     const char* a = v.open ? (v.focus == F_GRID ? "Selecionar" : "Assistir") : v.focus == F_CATS ? "Abrir" : v.series && v.focus == F_GRID ? "Ver episódios" : v.focus == F_GRID ? "Assistir" : "Selecionar";
-    footer({{'A', a}, {'B', "Voltar"}, {'X', "Favoritar"}}, count, true);
+    footer({{'A', a}, {'B', "Voltar"}, {'X', "Favoritar"}, {'Y', "Buscar"}}, count, true);
   }
   void browse(View& v) {
     panel(27, 134, 228, 504);
