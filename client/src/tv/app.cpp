@@ -25,9 +25,14 @@
 #include "tv/catalog.hpp"
 #include "tv/player.hpp"
 #include "tv/logos.hpp"
+#include "tv/updater.hpp"
+#include "tv/update_key.hpp"
+
+extern "C" const unsigned char* tv_asset(const char* name, size_t* size);  // tools/tv-embed.py
 
 #ifdef __XSDK__
 #include "xsdk/net.h"
+#include "xsdk/xam.h"
 // O console começa com 16 KB de recepção por conexão; 63 KB dão folga ao vídeo (mesmo valor do Tube360).
 extern "C" const XsdkNetworkLimits xsdk_network_limits = {32, 8, 63, 16};
 #endif
@@ -78,7 +83,7 @@ struct App {
   Input in;
   bool quit = false;
 
-  enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS } screen = HOME;
+  enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS, ABOUT } screen = HOME;
   enum Zone { MENU, CATS, ROW } zone = MENU;
   int menu = 0, cat = 0, card = 0;
   std::vector<int> featured;
@@ -104,11 +109,12 @@ struct App {
   double resumeAt = 0, seekWant = -1;  // onde começar / para onde o controle está avançando
   uint64_t seekAt = 0, endedAt = 0, savedAt = 0;
 #include "tv/app_catalog.inc"
+#include "tv/app_update.inc"
 
   explicit App(gfx::Gfx& gfx, std::string folder) : g(gfx), dir(std::move(folder)) {}
   // Antes do SDL_Quit: as threads e o som dependem dele.
   void close() {
-    stopSession(); closing.clear();
+    updater.close(); stopSession(); closing.clear();
     logos.close(g); posters.close(g);
     LOG("capas: %u baixadas, %u guardadas, %u sem imagem", posters.downloaded, posters.fromDisk, posters.failed);
     LOG("logos: %u baixados, %u guardados, %u sem imagem", logos.downloaded, logos.fromDisk, logos.failed);
@@ -272,9 +278,10 @@ struct App {
     return out;
   }
   bool texture(const char* file, gfx::Tex& t) {
-    auto bytes = read(dir + file);
+    size_t size = 0;
+    const auto* bytes = tv_asset(file, &size);
     int w = 0, h = 0, n = 0;
-    unsigned char* px = bytes.empty() ? nullptr : stbi_load_from_memory((const stbi_uc*)bytes.data(), (int)bytes.size(), &w, &h, &n, 4);
+    unsigned char* px = !bytes ? nullptr : stbi_load_from_memory(bytes, (int)size, &w, &h, &n, 4);
     if (!px) { LOG("imagem ausente ou inválida: %s", file); return false; }
     t = gfx::makeImage(g, w, h, VK_FORMAT_R8G8B8A8_UNORM, true);
     gfx::upload(g, t, px, (size_t)w * h * 4);
@@ -282,7 +289,7 @@ struct App {
     return true;
   }
   bool load() {
-    if (!texture("tv-fundo.png", background) || !texture("tv-icones.png", icons)) return false;
+    if (!texture("tv-fundo.png", background) || !texture("tv-icones.png", icons) || !startUpdates()) return false;
     list = tv::parseM3u(read(dir + "lista.m3u"));
     LOG("lista: %u canais%s", (unsigned)list.channels.size(), list.truncated ? " (cortada)" : "");
     std::string text = read(dir + "favoritos.txt");
@@ -446,6 +453,7 @@ struct App {
       icon(items[i].icon, 72, y + 29, 32, WHITE);
       label(BODY, items[i].name, 108, y + 29, WHITE, 140);
       if (on) icon(ARROW, 252, y + 29, 20, WHITE);
+      if (i == 7 && hasUpdate()) { gfx::rect(g, 170, y + 19, 62, 20, on ? WHITE : GREEN, 10); label(TINY, "NOVA", 201, y + 29, rgb(0x0c1a0a), 60, 1); }
     }
     const tv::Channel* c = featured.empty() ? nullptr : &list.channels[(size_t)featured[(size_t)card]];
     panel(802, 98, 450, 246);
@@ -531,7 +539,8 @@ struct App {
   void draw(uint64_t now) {
     // O fundo é do tamanho do canvas; em TV 4:3 ele estica junto com a margem de segurança.
     gfx::image(g, background, 0, 0, 1280, 720);
-    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else catalogScreen();
+    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else if (screen == ABOUT) about(); else catalogScreen();
+    if (dialog) drawDialog(now);
     if (now < toastUntil) {
       std::string text = gfx::ellipsize(g, BODY, toast, 900);
       float w = gfx::textWidth(g, BODY, text) + 56;
@@ -545,6 +554,8 @@ struct App {
     bool up = in.hit(Input::UP), down = in.hit(Input::DOWN), left = in.hit(Input::LEFT), right = in.hit(Input::RIGHT);
     bool a = in.hit(Input::A), b = in.hit(Input::B), x = in.hit(Input::X);
     bool y = in.hit(Input::Y), lb = in.hit(Input::LB), rb = in.hit(Input::RB);
+    if (dialog) { dialogInput(now, up, down, left, right, a, b); return; }
+    if (screen == ABOUT) { aboutInput(up, down, a, b); return; }
     if ((lb || rb) && screen != PLAYER && screen != HOME) { shoulder(rb ? 1 : -1); return; }
     if (screen == MOVIES || screen == SHOWS) { catalogInput(now, up, down, left, right, a, b, x); return; }
     if (screen == PLAYER && vod()) {
@@ -587,7 +598,7 @@ struct App {
           else if (menu == 1) openCatalog(false);
           else if (menu == 2) openCatalog(true);
           else if (menu == 4) openLive(1);
-          else if (menu == 7) say("360TV 0.4, feito sobre o Tube360 v0.4.1 (MIT)", now);
+          else if (menu == 7) { screen = ABOUT; newsTop = 0; }
           else say("Essa tela ainda está sendo feita", now);
         }
       } else if (zone == CATS) {
@@ -630,6 +641,7 @@ struct App {
   }
 };
 
+bool reopen = false;  // a versão nova entra: abre o lançador de novo
 int run() {
 #ifdef __XSDK__
   std::string dir;
@@ -699,6 +711,8 @@ int run() {
       if (const char* at = std::strchr(map, keys[key++])) in.fired[at - map] = true;
     }
     in.tick(now);
+    if (frame == 90) { app.updater.healthy(); app.updater.check(); }
+    app.updatePump(now);
     app.update(now);
     gfx::begin(g);
     app.logos.pump(g); app.posters.pump(g);
@@ -712,6 +726,7 @@ int run() {
   }
   vkDeviceWaitIdle(g.dev);
   if (app.session) LOG("player: %u quadros mostrados, %u perdidos, %u paradas", app.session->shown, app.session->dropped, app.session->stalls);
+  reopen = app.reopen;
   app.close();
   LOG("360TV saindo");
   SDL_Quit();
@@ -730,5 +745,8 @@ int main(int, char**) {
   int result = run();
   boot_event("end", "app.exit", "result=%d", result);
   boot_close();
+#ifdef __XSDK__
+  if (reopen) xsdk_launch("game:\\default.xex", nullptr, 0);  // só volta se não conseguiu: aí sai para o Aurora
+#endif
   return result;
 }

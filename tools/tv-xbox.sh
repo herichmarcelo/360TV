@@ -33,7 +33,8 @@ if [[ -f build-x360/CMakeCache.txt ]] && ! grep -Fq "CMAKE_TOOLCHAIN_FILE:FILEPA
 cmake "${fresh[@]}" "${ffmpeg[@]}" -S x360 -B build-x360 -DV4X_DIR="$V4X_DIR" \
   -DCMAKE_TOOLCHAIN_FILE="$XSDK_DIR/cmake/xsdk.cmake" -DXSDK_TOOLCHAIN="${XSDK_TOOLCHAIN:-$HOME/xsdk-gcc}" \
   -DSDL3_DIR="$SDL3_XENON_DIR" -DAPP_NAME="${APP_NAME:-Tube360}" -DCMAKE_BUILD_TYPE=Release -DTUBE360_BUILD_ID="${TUBE360_BUILD_ID:-1}" -DTUBE360_VERSION="${TUBE360_VERSION:-0.3.0-dev}" \
+  -DTV_UPDATE_URL="${TV_UPDATE_URL:-}" \
   -DTUBE360_NATIVE_BOARD="${TUBE360_NATIVE_BOARD:-unconfirmed}" \
   -DTUBE360_F33_BENCH="${TUBE360_F33_BENCH:-OFF}" -DTUBE360_F40_BENCH="${TUBE360_F40_BENCH:-OFF}"
-cmake --build build-x360 -j"${JOBS:-2}" --target 360tv
-sha256sum build-x360/360tv.xex
+cmake --build build-x360 -j"${JOBS:-2}" --target 360tv 360tv-launcher
+sha256sum build-x360/360tv.xex build-x360/360tv-launcher.xex

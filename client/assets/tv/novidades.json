@@ -1,0 +1,34 @@
+{
+  "changes": [
+    {
+      "build": 5,
+      "version": "0.5",
+      "date": "29/12/2026",
+      "items": [
+        "O 360TV agora avisa quando sai versão nova, mostra o que mudou e só atualiza se você quiser.",
+        "Se uma versão nova não abrir, ele volta sozinho para a anterior.",
+        "Tela Sobre, com a versão instalada e as novidades de cada uma."
+      ]
+    },
+    {
+      "build": 4,
+      "version": "0.4",
+      "date": "29/12/2026",
+      "items": [
+        "Tela de Filmes, com categorias, capas e continuar de onde parou.",
+        "Telas de Séries, com temporadas, episódios e aviso de assistido.",
+        "Logo de verdade em cada canal.",
+        "LB e RB trocam entre TV ao Vivo, Filmes e Séries.",
+        "Filmes em MP4 e MKV, com som AC3 e MP3."
+      ]
+    },
+    {
+      "build": 3,
+      "version": "0.3",
+      "date": "29/12/2026",
+      "items": [
+        "Primeira versão que rodou no Xbox 360: canais ao vivo, categorias e favoritos."
+      ]
+    }
+  ]
+}
