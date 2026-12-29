@@ -25,7 +25,7 @@ inline const char* problemText(Problem p) {
   switch (p) {
     case Problem::Offline: return "Não consegui conectar a este canal";
     case Problem::Dns: return "O endereço deste canal não existe mais";
-    case Problem::Tls: return "O certificado de segurança do canal não é válido";
+    case Problem::Tls: return "Falha de segurança: confira data e hora do Xbox";
     case Problem::Timeout: return "O canal parou de responder";
     case Problem::Blocked: return "O canal recusou o acesso (bloqueio ou assinatura)";
     case Problem::Gone: return "Este canal saiu do ar";

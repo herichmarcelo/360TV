@@ -22,6 +22,12 @@
 #include "tv/m3u.hpp"
 #include "tv/player.hpp"
 
+#ifdef __XSDK__
+#include "xsdk/net.h"
+// O console começa com 16 KB de recepção por conexão; 63 KB dão folga ao vídeo (mesmo valor do Tube360).
+extern "C" const XsdkNetworkLimits xsdk_network_limits = {32, 8, 63, 16};
+#endif
+
 using gfx::Color;
 using gfx::rgb;
 
@@ -86,7 +92,7 @@ struct App {
   SDL_AudioStream* audio = nullptr;
   gfx::Video video;
   float aspect = 0;
-  uint64_t startAt = 0, infoUntil = 0, retryAt = 0, playedAt = 0;
+  uint64_t startAt = 0, infoUntil = 0, retryAt = 0, playedAt = 0, statsAt = 0;
   int retries = 0;
 
   explicit App(gfx::Gfx& gfx, std::string folder) : g(gfx), dir(std::move(folder)) {}
@@ -130,6 +136,10 @@ struct App {
       startAt = 0;
     }
     if (!session) return;
+    if (now - statsAt > 10000) {  // para saber pelo log se o console dá conta do canal
+      statsAt = now;
+      LOG("player: %dx%d, %u mostrados, %u perdidos, %u paradas, %u KB", session->width.load(), session->height.load(), session->shown, session->dropped, session->stalls, (unsigned)(session->bytes / 1024));
+    }
     auto before = session->state;
     if (auto f = session->update(SDL_GetTicksNS())) {
       if (f->w != video.w || f->h != video.h || !video.set) { if (video.set) gfx::videoDestroy(g, video); gfx::videoCreate(g, video, f->w, f->h); }
@@ -474,7 +484,7 @@ struct App {
           else if (menu == 1) openLive(0, (int)tv::Kind::Movies);
           else if (menu == 2) openLive(0, (int)tv::Kind::Series);
           else if (menu == 4) openLive(1);
-          else if (menu == 7) say("360TV 0.2, feito sobre o Tube360 v0.4.1 (MIT)", now);
+          else if (menu == 7) say("360TV 0.3, feito sobre o Tube360 v0.4.1 (MIT)", now);
           else say("Essa tela ainda está sendo feita", now);
         }
       } else if (zone == CATS) {
@@ -518,7 +528,9 @@ struct App {
 int run() {
 #ifdef __XSDK__
   std::string dir;
+  SDL_SetHint("SDL_AUDIO_XSDK_HARDWARE_THREAD", "1");
   bool ok = SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_EVENTS);
+  yt::placeThread("presentation", 0, 2);
 #else
   std::string dir = std::getenv("TV_ASSETS") ? std::getenv("TV_ASSETS") : "assets";
   if (!dir.empty() && dir.back() != '/') dir += '/';
@@ -606,7 +618,10 @@ int main(int, char**) {
 #else
   boot_open(std::getenv("TV_ASSETS") ? std::getenv("TV_ASSETS") : "assets", "app");
 #endif
+  boot_environment();
+  boot_network();
   int result = run();
+  boot_event("end", "app.exit", "result=%d", result);
   boot_close();
   return result;
 }
