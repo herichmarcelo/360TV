@@ -22,7 +22,7 @@ struct Guide {
 // ---------------------------------------------------------------- chaves
 // "1001Noites.br@SD" e "1001noites.BR" são o mesmo canal.
 inline std::string guideId(const std::string& id) { auto s = lower(trim(id)); return s.substr(0, s.find('@')); }
-// "GLOBO SP FHD [H265] (1080p)" e "Globo SP" também.
+// "GLOBO SP FHD [H265] (1080p)" e "Globo SP" também, e "TLC Latin America Brazil" é "TLC".
 inline std::string guideName(const std::string& name) {
   static const char* plain[][2] = {{"áàâãäÁÀÂÃÄ", "a"}, {"éèêëÉÈÊË", "e"}, {"íìîïÍÌÎÏ", "i"}, {"óòôõöÓÒÔÕÖ", "o"}, {"úùûüÚÙÛÜ", "u"}, {"çÇ", "c"}, {"ñÑ", "n"}};
   std::string flat; int deep = 0;
@@ -38,10 +38,15 @@ inline std::string guideName(const std::string& name) {
       flat += c;
     } else flat += c >= 'A' && c <= 'Z' ? char(c + 32) : c;
   }
-  std::string out, word;
-  auto flush = [&] { for (const char* skip : {"hd", "fhd", "sd", "uhd", "4k", "h264", "h265", "hevc"}) if (word == skip) word.clear(); out += word; word.clear(); };
+  std::string out, word; std::vector<std::string> words;
+  auto flush = [&] { for (const char* skip : {"hd", "fhd", "sd", "uhd", "4k", "h264", "h265", "hevc", "br"}) if (word == skip) word.clear(); if (!word.empty()) words.push_back(word); word.clear(); };
   for (char c : flat) if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (unsigned char)c >= 128 || c == '+') word += c; else flush();
   flush();
+  if (words.size() > 1 && words.back() == "brazil") {
+    words.pop_back();
+    if (words.size() > 2 && words.back() == "america" && words[words.size() - 2] == "latin") words.resize(words.size() - 2);
+  }
+  for (auto& w : words) out += w;
   return out.size() < 2 ? std::string{} : out;
 }
 inline std::string streamId(const std::string& url) {
@@ -347,6 +352,12 @@ inline void tidy(std::vector<Programme>& v) {
   }
 }
 
+// Junta outro guia: cada canal fica inteiro com a primeira fonte que tiver programas dele, e nome sem programa não vale.
+inline void mergeGuide(Guide& into, Guide&& part) {
+  for (auto& s : part.shows) if (!s.second.empty()) { auto& to = into.shows[s.first]; if (to.empty()) { into.count += s.second.size(); to = std::move(s.second); } }
+  for (auto& a : part.alias) if (into.shows.count(a.second)) into.alias.emplace(a.first, a.second);
+}
+
 // ---------------------------------------------------------------- cópia no Xbox
 inline bool saveGuide(const std::string& path, const Guide& guide) {
   return replaceFile(path, [&](FILE* f) {
@@ -506,7 +517,8 @@ private:
       ++tries;
       auto l = lower(url);
       if (!starts(l, "http://") && !starts(l, "https://")) url = "http://" + url;
-      XmltvReader xml(*n, w, now, now + 36 * 3600);
+      Guide part; part.count = n->count;  // o limite de programas vale para a soma
+      XmltvReader xml(part, w, now, now + 36 * 3600);
       Gunzip zip; zip.sink = [&](const char* d, size_t k) { return !halt && xml.feed(d, k); };
       int kind = 0; char first = 0; size_t bytes = 0;
       tvnet::Request q{url, "", "", 0}; q.silenceMs = 60000;
@@ -524,12 +536,15 @@ private:
       });
       if (halt) return nullptr;
       bool ok = xml.any && !xml.wrong && !zip.broken && reply.ok() && (kind != 2 || zip.done);
-      LOG("guia: endereço %d %s, %u KB, http %ld %s", tries, ok ? "lido" : xml.any && n->count ? "lido em parte" : "falhou", (unsigned)(bytes / 1024), reply.status, reply.detail.c_str());
-      if (ok || (xml.any && n->count)) ++good;
+      bool some = part.count > n->count;
+      LOG("guia: endereço %d %s, %u KB, http %ld %s", tries, ok ? "lido" : xml.any && some ? "lido em parte" : "falhou", (unsigned)(bytes / 1024), reply.status, reply.detail.c_str());
+      if (!ok && !(xml.any && some)) continue;
+      ++good;
+      for (auto& s : part.shows) tidy(s.second);
+      mergeGuide(*n, std::move(part));
     }
     if (halt) return nullptr;
     if (!good) { g->mark.clear(); return g; }  // fica com o que havia guardado, se houver
-    for (auto& s : n->shows) tidy(s.second);
     n->mark = mark; n->fetched = now;
     LOG("guia: %u canais, %u programas", (unsigned)n->shows.size(), (unsigned)n->count);
     if (n->count && !saveGuide(cache(dir), *n)) LOG("guia: não consegui guardar a cópia");

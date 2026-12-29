@@ -28,6 +28,9 @@ int main(int argc, char** argv) {
   }
   CHECK(guideId("1001Noites.br@SD") == "1001noites.br" && guideId(" Globo.BR ") == "globo.br");
   CHECK(guideName("GLOBO São Paulo FHD [H265] (1080p)") == "globosaopaulo" && guideName("Globo Sao Paulo") == "globosaopaulo" && guideName("HD").empty() && guideName("SporTV 2") == "sportv2" && guideName("ÉPOCA") == "epoca");
+  CHECK(guideName("TLC Latin America Brazil") == "tlc" && guideName("MTV Latin America") == "mtvlatinamerica" && guideName("TV Brasil") == "tvbrasil" && guideName("Travel Box Brazil") == "travelbox" && guideName("Brazil") == "brazil" && guideName("Pluto TV Anime BR") == "plutotvanime" && guideName("A&E Latin America Brazil") == guideName("A&E"));
+  { Guide a, b, c; a.alias = {{"band", "vazio"}}; a.shows["x"] = {{1, 2, "A", ""}}; a.count = 1; b.alias = {{"band", "b"}}; b.shows["b"] = {{1, 2, "B", ""}}; b.shows["x"] = {{1, 3, "outro", ""}, {3, 4, "mais", ""}};
+    mergeGuide(c, std::move(a)); mergeGuide(c, std::move(b)); CHECK(c.alias["band"] == "b" && c.count == 2 && c.shows["x"].size() == 1 && c.shows["x"][0].title == "A"); }
   CHECK(streamId("http://s/live/u/p/123.ts") == "123" && streamId("http://s/live/u/p/9") == "9");
   CHECK(xmltvTime("20261229143000 -0300") == 1798565400 && xmltvTime("20261229173000") == 1798565400 && xmltvTime("20261229173000 +0000") == 1798565400 && xmltvTime("202612291730") == 1798565400);
   CHECK(xmltvTime("") == 0 && xmltvTime("ontem") == 0 && xmltvTime("20261399000000") == 0 && epochOf(1970, 1, 1, 0, 0, 0) == 0 && epochOf(2024, 2, 29, 0, 0, 0) == 1709164800);
