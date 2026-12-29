@@ -18,13 +18,15 @@ struct Transfer {
   const Sink& sink;
   CURL* easy;
   uint64_t active = ticks();
-  bool refused = false, silent = false;
+  bool refused = false, silent = false, noRange = false;
+  bool middle = false;
 };
 size_t write(char* data, size_t unit, size_t count, void* user) {
   auto& t = *static_cast<Transfer*>(user);
   size_t n = unit * count;
   long status = 0;
   curl_easy_getinfo(t.easy, CURLINFO_RESPONSE_CODE, &status);
+  if (t.middle && status == 200) { t.noRange = true; return 0; }
   // O corpo de uma página de erro não é vídeo.
   if (status >= 200 && status < 300 && !t.sink(data, n)) { t.refused = true; return 0; }
   t.active = ticks();  // depois do sink: ele pode esperar espaço na fila
@@ -53,6 +55,8 @@ Reply Http::get(const Request& request, const std::atomic_bool& stop, const Sink
   if (stop) { reply.fail = Fail::Cancelled; return reply; }
   curl_easy_reset(c);  // mantém conexões, DNS e sessões TLS
   Transfer t{stop, sink, c};
+  t.middle = request.offset > 0;
+  std::string range = std::to_string(request.offset) + "-";
   char detail[CURL_ERROR_SIZE] = {};
   curl_blob roots{const_cast<char*>(updateRoots), sizeof(updateRoots), CURL_BLOB_NOCOPY};
   CURLcode rc = CURLE_OK;
@@ -67,8 +71,9 @@ Reply Http::get(const Request& request, const std::atomic_bool& stop, const Sink
   set(CURLOPT_SSL_VERIFYPEER, 1L);
   set(CURLOPT_SSL_VERIFYHOST, 2L);
   set(CURLOPT_HTTP_VERSION, long(CURL_HTTP_VERSION_1_1));
-  set(CURLOPT_USERAGENT, request.agent.empty() ? "360TV/0.2" : request.agent.c_str());
+  set(CURLOPT_USERAGENT, request.agent.empty() ? "360TV/0.4" : request.agent.c_str());
   if (!request.referrer.empty()) set(CURLOPT_REFERER, request.referrer.c_str());
+  if (request.offset > 0) set(CURLOPT_RANGE, range.c_str());
   set(CURLOPT_CONNECTTIMEOUT_MS, 10000L);
   if (request.timeoutMs > 0) set(CURLOPT_TIMEOUT_MS, request.timeoutMs);
   set(CURLOPT_NOSIGNAL, 1L);
@@ -87,6 +92,7 @@ Reply Http::get(const Request& request, const std::atomic_bool& stop, const Sink
   curl_off_t length = -1;
   if (curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length) == CURLE_OK) reply.length = length;
   curl_easy_setopt(c, CURLOPT_ERRORBUFFER, nullptr);
+  reply.noRange = t.noRange;
   if (rc == CURLE_OK) return reply;
   reply.detail = std::string("curl ") + std::to_string(int(rc)) + " " + curl_easy_strerror(rc);
   if (stop) reply.fail = Fail::Cancelled;
@@ -98,6 +104,10 @@ Reply Http::get(const Request& request, const std::atomic_bool& stop, const Sink
   return reply;
 }
 
+long long Http::length() const {
+  curl_off_t n = -1;
+  return easy && curl_easy_getinfo(static_cast<CURL*>(easy), CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &n) == CURLE_OK ? (long long)n : -1;
+}
 Reply Http::text(const Request& request, const std::atomic_bool& stop, std::string& body, size_t limit) {
   body.clear();
   return get(request, stop, [&](const char* data, size_t n) {

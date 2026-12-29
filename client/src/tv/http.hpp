@@ -12,9 +12,10 @@ struct Reply {
   long long length = -1;  // Content-Length; -1 = o servidor não informou
   std::string url;        // endereço final, depois dos redirecionamentos
   std::string detail;     // texto técnico para o log, sem o endereço
+  bool noRange = false;   // pedimos do meio do arquivo e o servidor mandou do começo
   bool ok() const { return fail == Fail::None && status >= 200 && status < 300; }
 };
-struct Request { std::string url, agent, referrer; long timeoutMs = 0; };  // timeoutMs 0 = fluxo contínuo; só o silêncio derruba
+struct Request { std::string url, agent, referrer; long timeoutMs = 0; long long offset = 0; };  // timeoutMs 0 = fluxo contínuo; só o silêncio derruba
 using Sink = std::function<bool(const char*, size_t)>;                       // false interrompe a transferência
 
 bool init();
@@ -26,6 +27,7 @@ public:
   Http(const Http&) = delete;
   Http& operator=(const Http&) = delete;
   Reply get(const Request& request, const std::atomic_bool& stop, const Sink& sink);
+  long long length() const;  // Content-Length da transferência em andamento, para usar dentro do sink
   Reply text(const Request& request, const std::atomic_bool& stop, std::string& body, size_t limit);
 };
 // AES-128-CBC com preenchimento PKCS#7, como o HLS padrão usa. A chave vem do endereço que a própria lista informa.

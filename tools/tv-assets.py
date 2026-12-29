@@ -96,9 +96,26 @@ def bola(d):
 def play(d): poly(d, [(18, 10), (54, 32), (18, 54)])
 def seta(d): line(d, [(24, 14), (42, 32), (24, 50)], 6)
 
+def certo(d):
+    d.ellipse(b(6, 6, 58, 58), fill=255); line(d, [(19, 33), (28, 42), (45, 23)], 6, 0)
+def lista(d):
+    for k in (15, 32, 49): d.ellipse(b(7, k - 4, 15, k + 4), fill=255); line(d, [(24, k), (55, k)], 6)
+def coracao(d):
+    d.ellipse(b(6, 11, 34, 39), fill=255); d.ellipse(b(30, 11, 58, 39), fill=255); poly(d, [(9.5, 33), (54.5, 33), (32, 57)]); poly(d, [(20, 20), (44, 20), (44, 36), (20, 36)])
+def raio(d): poly(d, [(37, 4), (12, 36), (29, 36), (24, 60), (52, 25), (34, 25)])
+def alerta(d):
+    poly(d, [(32, 6), (59, 55), (5, 55)]); d.rounded_rectangle(b(29, 22, 35, 41), 3 * S, fill=0); d.ellipse(b(28.5, 44, 35.5, 51), fill=0)
+def fantasma(d):
+    d.pieslice(b(11, 6, 53, 48), 180, 360, fill=255); d.rectangle(b(11, 27, 53, 50), fill=255)
+    for k in (11, 25, 39): d.ellipse(b(k, 43, k + 14, 58), fill=255)
+    d.ellipse(b(20, 22, 28, 32), fill=0); d.ellipse(b(36, 22, 44, 32), fill=0)
+def planeta(d):
+    d.ellipse(b(16, 16, 48, 48), fill=255); line(d, [(6, 45), (20, 41), (44, 25), (58, 17)], 9, 0); line(d, [(7, 45), (20, 41), (44, 25), (57, 17)], 4)
+
 # A ordem e a mesma de enum Icon em client/src/tv/app.cpp
-icons = [tv, filme, serie, radio, estrela, relogio, engrenagem, info, globo, musica, infantil, todos, busca, bola, play, seta]
-atlas = Image.new("RGBA", (C * 8, C * 2), (255, 255, 255, 0))
+icons = [tv, filme, serie, radio, estrela, relogio, engrenagem, info, globo, musica, infantil, todos, busca, bola, play, seta,
+         certo, lista, coracao, raio, alerta, fantasma, planeta]
+atlas = Image.new("RGBA", (C * 8, C * 3), (255, 255, 255, 0))
 for i, f in enumerate(icons):
     im, d = cell(); f(d)
     a = im.resize((C, C), Image.LANCZOS)

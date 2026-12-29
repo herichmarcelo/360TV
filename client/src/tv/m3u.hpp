@@ -2,6 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,6 +10,8 @@
 namespace tv {
 struct Channel {
   std::string name, url, logo, group, epg, agent, referrer;
+  int seconds = 0;   // duração do #EXTINF, quando a lista informa
+  bool vod = false;  // filme ou episódio; quem decide é o catálogo
 };
 struct Playlist {
   std::vector<Channel> channels;
@@ -50,7 +53,7 @@ inline std::string title(std::string_view line) {
 inline bool starts(std::string_view s, std::string_view p) { return s.substr(0, p.size()) == p; }
 
 // maxChannels protege os 512 MB do console de listas gigantes.
-inline Playlist parseM3u(std::string_view text, size_t maxChannels = 20000) {
+inline Playlist parseM3u(std::string_view text, size_t maxChannels = 60000) {
   Playlist out;
   if (starts(text, "\xEF\xBB\xBF")) text.remove_prefix(3);
   Channel next;
@@ -65,6 +68,7 @@ inline Playlist parseM3u(std::string_view text, size_t maxChannels = 20000) {
       if (out.epgUrl.empty()) out.epgUrl = attribute(line, "url-tvg");
     } else if (starts(line, "#EXTINF")) {
       next = {};
+      next.seconds = std::max(0, std::atoi(std::string(line.substr(8, 12)).c_str()));
       next.name = title(line); next.logo = attribute(line, "tvg-logo");
       next.group = attribute(line, "group-title"); next.epg = attribute(line, "tvg-id");
       if (next.name.empty()) next.name = attribute(line, "tvg-name");

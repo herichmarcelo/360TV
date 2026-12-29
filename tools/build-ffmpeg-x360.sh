@@ -70,10 +70,10 @@ ln -sfnT "$src" src
     --enable-static --disable-shared --disable-gpl --disable-version3 --disable-nonfree \
     --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
     --disable-avfilter --disable-swscale --disable-postproc --enable-pthreads \
-    --enable-decoder=h264,aac,opus --enable-parser=h264,aac,opus \
+    --enable-decoder=h264,aac,opus,ac3,eac3,mp2,mp3 --enable-parser=h264,aac,opus,ac3,mpegaudio \
     --enable-demuxer=mov,mpegts,hls,matroska --enable-protocol=file "${flags[@]}"
 # Configure pode aceitar a opção mas retirar dependências ao detectar o alvo.
-for feature in HAVE_PTHREADS CONFIG_H264_DECODER CONFIG_AAC_DECODER CONFIG_OPUS_DECODER CONFIG_MOV_DEMUXER CONFIG_MPEGTS_DEMUXER; do
+for feature in HAVE_PTHREADS CONFIG_H264_DECODER CONFIG_AAC_DECODER CONFIG_OPUS_DECODER CONFIG_AC3_DECODER CONFIG_MP3_DECODER CONFIG_MATROSKA_DEMUXER CONFIG_MOV_DEMUXER CONFIG_MPEGTS_DEMUXER; do
     grep -qx "#define $feature 1" config.h config_components.h
 done
 make "${make_args[@]}" -j"${JOBS:-3}" install
