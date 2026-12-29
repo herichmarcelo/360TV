@@ -76,3 +76,6 @@ target_link_libraries(tube360-yt PUBLIC tube360-update-core)
 set(TUBE360_BUILD_ID 1 CACHE STRING "Monotonic signed app build")
 set(TUBE360_VERSION "0.3.0-dev" CACHE STRING "Signed app version")
 target_compile_definitions(tube360-update-core PUBLIC TUBE360_BUILD_ID=${TUBE360_BUILD_ID} TUBE360_VERSION="${TUBE360_VERSION}")
+
+# 360TV: rede http/https do IPTV
+target_sources(tube360-yt PRIVATE "${root}/client/src/tv/http.cpp")

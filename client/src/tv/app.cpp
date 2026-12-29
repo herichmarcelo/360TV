@@ -20,6 +20,7 @@
 
 #include "gfx.hpp"
 #include "tv/m3u.hpp"
+#include "tv/player.hpp"
 
 using gfx::Color;
 using gfx::rgb;
@@ -64,7 +65,7 @@ struct App {
   Input in;
   bool quit = false;
 
-  enum Screen { HOME, LIVE } screen = HOME;
+  enum Screen { HOME, LIVE, PLAYER } screen = HOME;
   enum Zone { MENU, CATS, ROW } zone = MENU;
   int menu = 0, cat = 0, card = 0;
   std::vector<int> featured;
@@ -76,7 +77,116 @@ struct App {
   int kind = -1;                    // filtro vindo das categorias da tela inicial
   std::string toast; uint64_t toastUntil = 0;
 
+  // Player: a sessão atual, as que ainda estão fechando e a fila por onde cima/baixo troca de canal.
+  std::unique_ptr<tv::Session> session;
+  std::vector<std::unique_ptr<tv::Session>> closing;
+  std::vector<int> queue;
+  int at = 0;
+  Screen origin = HOME;
+  SDL_AudioStream* audio = nullptr;
+  gfx::Video video;
+  float aspect = 0;
+  uint64_t startAt = 0, infoUntil = 0, retryAt = 0, playedAt = 0;
+  int retries = 0;
+
   explicit App(gfx::Gfx& gfx, std::string folder) : g(gfx), dir(std::move(folder)) {}
+  // Antes do SDL_Quit: as threads e o som dependem dele.
+  void close() {
+    stopSession(); closing.clear();
+    g.video = nullptr;
+    if (video.set) gfx::videoDestroy(g, video);
+    if (audio) SDL_DestroyAudioStream(audio);
+    audio = nullptr;
+  }
+
+  // ------------------------------------------------------------ reprodução
+  void stopSession() {
+    if (session) { session->cancel(); closing.push_back(std::move(session)); }
+    if (audio) { SDL_PauseAudioStreamDevice(audio); SDL_ClearAudioStream(audio); }
+    video.ready = false;  // o canal novo não mostra a última imagem do anterior
+  }
+  void tune(uint64_t now, uint64_t wait) {
+    stopSession();
+    startAt = now + wait; retryAt = playedAt = 0; retries = 0; infoUntil = now + 5000;
+  }
+  void play(const std::vector<int>& from, int index, uint64_t now) {
+    if (from.empty()) return;
+    queue = from; at = index; origin = screen; screen = PLAYER;
+    tune(now, 0);
+  }
+  void leave() {
+    stopSession(); screen = origin; toastUntil = 0; startAt = retryAt = 0;
+    if (origin == HOME) { if (at < (int)featured.size()) card = at; }
+    else { filter(); if (at < (int)shown.size()) sel = at; if (shown.empty()) inList = false; }
+  }
+  // Uma vez por quadro, depois de gfx::begin.
+  void pump(uint64_t now) {
+    closing.erase(std::remove_if(closing.begin(), closing.end(), [](auto& s) { return s->finished(); }), closing.end());
+    // Quem passa canais depressa não abre um monte de conexões: espera soltar o botão e as antigas fecharem.
+    if (startAt && now >= startAt && closing.size() < 3) {
+      const auto& c = list.channels[(size_t)queue[(size_t)at]];
+      LOG("player: abrindo canal %d", queue[(size_t)at] + 1);
+      session = std::make_unique<tv::Session>(tvnet::Request{c.url, c.agent, c.referrer}, audio, 4);
+      startAt = 0;
+    }
+    if (!session) return;
+    auto before = session->state;
+    if (auto f = session->update(SDL_GetTicksNS())) {
+      if (f->w != video.w || f->h != video.h || !video.set) { if (video.set) gfx::videoDestroy(g, video); gfx::videoCreate(g, video, f->w, f->h); }
+      gfx::videoUpload(g, video, f->yuv.data(), f->yuv.size(), f->pts);
+      video.bt709 = f->bt709; video.fullRange = f->fullRange; aspect = f->aspect;
+      session->recycle(std::move(f));
+    }
+    if (before == session->state) { if (retryAt && now >= retryAt) { retryAt = 0; int keep = retries; tune(now, 0); retries = keep; } return; }
+    if (session->state == tv::State::Playing) { if (!playedAt) { playedAt = now; infoUntil = now + 5000; LOG("player: tocando %dx%d", session->width.load(), session->height.load()); } }
+    else if (session->state == tv::State::Failed) {
+      LOG("player: %s [%s]", tv::problemText(session->problem()), session->detail().c_str());
+      if (playedAt && now - playedAt > 60000) retries = 0;
+      if (playedAt && session->live && retries < 3) { ++retries; retryAt = now + 2000u * (unsigned)retries; }  // caiu no meio: volta sozinho
+    }
+  }
+  void player(uint64_t now) {
+    gfx::rect(g, 0, 0, 1280, 720, rgb(0x000000));
+    const auto& c = list.channels[(size_t)queue[(size_t)at]];
+    auto state = session ? session->state : tv::State::Connecting;
+    if (video.ready && aspect > 0) {
+      float pixel = g.pixelAspect;
+      g.pixelAspect *= float(video.w) / float(video.h) / aspect;  // SD com pixel não quadrado
+      gfx::videoQuad(g, 0, 0, 1280, 720);
+      g.pixelAspect = pixel;
+    }
+    bool failed = state == tv::State::Failed && !retryAt, paused = session && session->paused;
+    if (failed || state == tv::State::Ended) {
+      panel(340, 250, 600, 170);
+      label(H2, state == tv::State::Ended ? "O vídeo terminou" : tv::problemText(session->problem()), 640, 306, WHITE, 550, 1);
+      label(BODY, "Aperte A para tentar de novo ou troque de canal", 640, 356, MUTED, 550, 1);
+    } else if (state != tv::State::Playing) {
+      gfx::rect(g, 500, 300, 280, 110, {0, 0, 0, .62f}, 14);
+      for (int i = 0; i < 3; ++i) {
+        float wave = .5f + .5f * std::sin(float(now % 1200) / 1200 * 6.2832f - i * .9f);
+        gfx::rect(g, 602.f + i * 32, 326, 14, 14, {GREEN.r, GREEN.g, GREEN.b, .25f + .75f * wave}, 7);
+      }
+      label(BODY, retryAt ? "Sinal caiu, reconectando" : state == tv::State::Buffering ? "Carregando" : "Conectando", 640, 374, WHITE, 270, 1);
+    } else if (paused) {
+      gfx::rect(g, 590, 310, 100, 100, {0, 0, 0, .62f}, 50);
+      gfx::rect(g, 620, 336, 14, 48, WHITE, 3); gfx::rect(g, 646, 336, 14, 48, WHITE, 3);
+    }
+    if (now >= infoUntil && state == tv::State::Playing && !paused) return;
+    gfx::vgrad(g, 0, 470, 1280, 250, {0, 0, 0, 0}, {0, 0, 0, .92f});
+    badge(c, 52, 556, 104, 64, H2);
+    char number[16]; std::snprintf(number, sizeof(number), "%03d", queue[(size_t)at] + 1);
+    label(TITLE, number, 180, 572, GREEN, 80);
+    label(TITLE, c.name, 244, 572, WHITE, 640);
+    label(BODY, groupLabel(primary(c.group)), 180, 606, MUTED, 400);
+    if (favorite(queue[(size_t)at])) icon(STAR, 1216, 572, 26, LIME);
+    if (session && state == tv::State::Playing) {
+      std::string info = std::to_string(session->width.load()) + "x" + std::to_string(session->height.load());
+      if (session->live) info = "AO VIVO   " + info;
+      if (!session->hasAudio) info = (session->soundUnsupported ? "Som sem suporte   " : "Sem som   ") + info;
+      label(BODY, info, 1232, 606, WHITE, 420, 2);
+    }
+    footer({{'A', failed || state == tv::State::Ended ? "Tentar de novo" : paused ? "Continuar" : "Pausar"}, {'B', "Voltar"}, {'X', "Favoritar"}});
+  }
 
   // ------------------------------------------------------------ dados
   static std::string read(const std::string& path) {
@@ -328,7 +438,7 @@ struct App {
   void draw(uint64_t now) {
     // O fundo é do tamanho do canvas; em TV 4:3 ele estica junto com a margem de segurança.
     gfx::image(g, background, 0, 0, 1280, 720);
-    if (screen == HOME) home(); else live();
+    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else live();
     if (now < toastUntil) {
       std::string text = gfx::ellipsize(g, BODY, toast, 900);
       float w = gfx::textWidth(g, BODY, text) + 56;
@@ -341,7 +451,18 @@ struct App {
   void update(uint64_t now) {
     bool up = in.hit(Input::UP), down = in.hit(Input::DOWN), left = in.hit(Input::LEFT), right = in.hit(Input::RIGHT);
     bool a = in.hit(Input::A), b = in.hit(Input::B), x = in.hit(Input::X);
-    in.hit(Input::Y);
+    bool y = in.hit(Input::Y);
+    if (screen == PLAYER) {
+      if (b) { leave(); return; }
+      if (up || down) { at = (at + (down ? 1 : (int)queue.size() - 1)) % (int)queue.size(); tune(now, 350); return; }
+      if (left || right || y) infoUntil = now + 5000;
+      if (x) { toggleFavorite(queue[(size_t)at], now); infoUntil = now + 5000; }
+      if (a && session) {
+        if (session->state == tv::State::Failed || session->state == tv::State::Ended) tune(now, 0);
+        else { session->pause(!session->paused); infoUntil = now + 3000; }
+      }
+      return;
+    }
     if (screen == HOME) {
       if (zone == MENU) {
         if (up && menu > 0) --menu;
@@ -353,7 +474,7 @@ struct App {
           else if (menu == 1) openLive(0, (int)tv::Kind::Movies);
           else if (menu == 2) openLive(0, (int)tv::Kind::Series);
           else if (menu == 4) openLive(1);
-          else if (menu == 7) say("360TV 0.1, feito sobre o Tube360 v0.4.1 (MIT)", now);
+          else if (menu == 7) say("360TV 0.2, feito sobre o Tube360 v0.4.1 (MIT)", now);
           else say("Essa tela ainda está sendo feita", now);
         }
       } else if (zone == CATS) {
@@ -369,7 +490,7 @@ struct App {
         if (up) zone = CATS;
         if (b) zone = MENU;
         if (x) toggleFavorite(featured[(size_t)card], now);
-        if (a) say("O player entra na próxima etapa", now);
+        if (a) play(featured, card, now);
       }
       return;
     }
@@ -388,7 +509,7 @@ struct App {
       toggleFavorite(shown[(size_t)sel], now);
       if (kind < 0 && groups[(size_t)group] == "*") { filter(); if (shown.empty()) inList = false; }
     }
-    if (a) say("O player entra na próxima etapa", now);
+    if (a) { play(shown, sel, now); return; }
     if (left) inList = false;
     if (b) { if (kind >= 0) { screen = HOME; refeature(); } else inList = false; }
   }
@@ -405,10 +526,13 @@ int run() {
 #endif
   if (!ok) { LOG("SDL: %s", SDL_GetError()); return 1; }
   static gfx::Gfx g{};
-  // Só no PC: TV_SHOT grava a tela e sai; TV_KEYS aperta botões antes (u d l r a b x), um a cada 4 quadros.
+  if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) LOG("som indisponível: %s", SDL_GetError());  // sem som o vídeo ainda toca
+  // Só no PC: TV_SHOT grava a tela e sai (TV_SHOT_MS = quanto esperar depois dos botões); TV_KEYS aperta botões antes (u d l r a b x), um a cada 4 quadros.
   const char *shot = nullptr, *keys = "";
+  uint64_t shotWait = 0, keysEnd = 0;
 #ifndef __XSDK__
   shot = std::getenv("TV_SHOT");
+  if (std::getenv("TV_SHOT_MS")) shotWait = std::strtoull(std::getenv("TV_SHOT_MS"), nullptr, 10);
   if (std::getenv("TV_KEYS")) keys = std::getenv("TV_KEYS");
 #endif
   g.readback = shot != nullptr;
@@ -420,6 +544,11 @@ int run() {
                                {"inter-700.ttf", 42}, {"inter-600.ttf", 20}, {"inter-600.ttf", 27}, {"inter-700.ttf", 34}})) { LOG("fontes não carregaram"); return 1; }
   App app(g, dir);
   if (!app.load()) return 1;
+  SDL_AudioSpec spec{SDL_AUDIO_F32, 2, tv::Session::rate};
+  app.audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+  if (!app.audio) LOG("som não abriu: %s", SDL_GetError());
+  g.video = &app.video;
+  av_log_set_level(AV_LOG_FATAL);  // sinal ao vivo com defeito encheria o log
   SDL_Gamepad* pad = nullptr;
   size_t key = 0;
   for (uint64_t frame = 0; !app.quit; ++frame) {
@@ -454,12 +583,17 @@ int run() {
     in.tick(now);
     app.update(now);
     gfx::begin(g);
+    app.pump(now);
     app.draw(now);
     bool shoot = shot && !keys[key] && frame >= 8 + 4 * key;
+    if (shoot && !keysEnd) keysEnd = now;
+    shoot = shoot && now - keysEnd >= shotWait;
     gfx::end(g, shoot ? shot : nullptr);
     if (shoot) app.quit = true;
   }
   vkDeviceWaitIdle(g.dev);
+  if (app.session) LOG("player: %u quadros mostrados, %u perdidos, %u paradas", app.session->shown, app.session->dropped, app.session->stalls);
+  app.close();
   LOG("360TV saindo");
   SDL_Quit();
   return 0;
