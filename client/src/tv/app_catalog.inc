@@ -44,13 +44,10 @@
     history.erase(std::remove_if(history.begin(), history.end(), [&](auto& s) { return s.url == url; }), history.end());
     history.insert(history.begin(), {url, pos, session->duration});
     if (history.size() > 300) history.pop_back();
-    // Grava ao lado e troca no fim: desligar o console no meio não apaga o que já havia.
-    std::string path = dir + "assistidos.txt", fresh = dir + "assistidos.new";
-    if (FILE* f = std::fopen(fresh.c_str(), "wb")) {
-      bool ok = true;
-      for (auto& s : history) ok = std::fprintf(f, "%.0f %.0f %s\n", s.at, s.total, s.url.c_str()) > 0 && ok;
-      if (std::fclose(f) == 0 && ok) { std::remove(path.c_str()); std::rename(fresh.c_str(), path.c_str()); }
-    }
+    saveHistory();
+  }
+  bool saveHistory() {
+    return tv::replaceFile(dir + "assistidos.txt", [&](FILE* f) { bool ok = true; for (auto& s : history) ok = std::fprintf(f, "%.0f %.0f %s\n", s.at, s.total, s.url.c_str()) > 0 && ok; return ok; });
   }
 
   // ------------------------------------------------------------ dados das telas
@@ -73,11 +70,14 @@
     for (int i = 0; i < (int)all.size(); ++i) {
       v.cats[0].items.push_back(i);
       groups[groupLabel(all[(size_t)i].group)].push_back(i);
-      if (favorite(all[(size_t)i].items[0].index)) stars.items.push_back(i);
-      if (!history.empty()) for (auto& e : all[(size_t)i].items) owner[list.channels[(size_t)e.index].url] = i;
+      if (favorite(starOf(all[(size_t)i]))) stars.items.push_back(i);
+      if (all[(size_t)i].show) owner["#serie-" + std::to_string(all[(size_t)i].show)] = i;  // os episódios podem não ter chegado ainda
+      else if (!history.empty()) for (auto& e : all[(size_t)i].items) owner[list.channels[(size_t)e.index].url] = i;
     }
     for (auto& s : history) {
-      auto it = owner.find(s.url);
+      size_t tail = s.url.rfind("#serie-");
+      if (tail != std::string::npos && config.kind != tv::SourceConfig::Xtream) continue;
+      auto it = owner.find(tail == std::string::npos ? s.url : s.url.substr(tail));
       if (it == owner.end() || (!v.series && s.done()) || std::count(going.items.begin(), going.items.end(), it->second)) continue;
       going.items.push_back(it->second);
     }
@@ -124,7 +124,7 @@
   }
   void watch(View& v, size_t item, bool fromStart, uint64_t now) {
     auto* t = current(v);
-    if (!t) return;
+    if (!t || pending(*t)) return;
     std::vector<int> all;
     for (auto& e : t->items) all.push_back(e.index);
     const Seen* s = seen(all[item]);
@@ -148,7 +148,7 @@
     for (int i = 0; i < 6; ++i) {
       float x = 27 + i * 205.f, w = 201;
       if (i == active) focus(x, 84, w, 40, 8); else panel(x, 84, w, 40, 8);
-      Color c = i < 3 ? WHITE : rgb(0xffffff, .45f);  // as três últimas ainda não abrem
+      Color c = i < 3 || i == 5 ? WHITE : rgb(0xffffff, .45f);  // Favoritos e Histórico ainda não abrem
       float t = gfx::textWidth(g, BODY, items[i].name), left = x + (w - t - 38) / 2;
       icon(items[i].icon, left + 13, 104, 26, c);
       label(BODY, items[i].name, left + 38, 104, c, 150);
@@ -208,7 +208,9 @@
       first = false;
       x += label(SMALL, s, x, cy, c, end - x) + 12;
     };
-    part(t.year ? std::to_string(t.year) : "", WHITE); part(extra, WHITE);
+    part(t.year ? std::to_string(t.year) : "", WHITE);
+    if (t.rating > 0) { char n[16]; std::snprintf(n, sizeof(n), "Nota %.1f", t.rating); if (char* p = std::strchr(n, '.')) *p = ','; part(n, LIME); }
+    part(extra, WHITE);
     std::string q = t.quality.substr(0, t.quality.find("  "));
     float room = end - x - (q.empty() ? 0 : gfx::textWidth(g, TINY, q) + 40);
     if (room > 40) part(gfx::ellipsize(g, SMALL, groupLabel(t.group), room), WHITE);
@@ -304,10 +306,12 @@
     const float X = 886, W = 366;
     bool side = v.focus == F_SIDE;
     if (!v.series) {
-      hero(*t, X, 136, W, 226);
-      lines(H2, t->name, X, 386, 27, WHITE, W, 2);
+      float up = t->plot.empty() ? 0 : 66;  // com sinopse o destaque encolhe
+      hero(*t, X, 136, W, 226 - up);
+      lines(H2, t->name, X, 386 - up, 27, WHITE, W, 2);
       bool two = gfx::textWidth(g, H2, t->name) > W;
-      meta(*t, lengthOf(t->items[0].index), X, two ? 442 : 418, W);
+      meta(*t, lengthOf(t->items[0].index), X, (two ? 442 : 418) - up, W);
+      if (up) lines(SMALL, t->plot, X, two ? 404 : 380, 21, rgb(0xd5ddd7), W, (two ? 3 : 4) + (v.resume && v.resumeAt > 0 ? 0 : v.resume ? 0 : 2));
       if (v.resume && v.resumeAt > 0) if (const Seen* s = seen(t->items[0].index)) { gfx::rect(g, X, 470, W, 6, rgb(0xffffff, .2f), 3); gfx::rect(g, X, 470, W * float(s->at / s->total), 6, GREEN, 3); }
       auto options = sideOptions(v, *t);
       for (size_t i = 0; i < options.size(); ++i) button(options[i].name, options[i].icon, X, 638 - 50.f * (options.size() - i) + 4, W, 44, side && v.side == (int)i, i == 0);
@@ -315,6 +319,12 @@
     }
     hero(*t, X, 136, W, 164);
     label(H2, t->name, X, 322, WHITE, W);
+    if (pending(*t)) {
+      meta(*t, "", X, 350, W);
+      lines(SMALL, t->plot, X, 384, 22, rgb(0xd5ddd7), W, 7);
+      episodesNote(*t, X, 560, W, side);
+      return;
+    }
     meta(*t, v.seasons.size() == 1 ? "1 temporada" : std::to_string(v.seasons.size()) + " temporadas", X, 350, W);
     seasonBar(v, X, 370, W, 34, side && v.side == 0);
     const auto& s = v.seasons[(size_t)v.season]; int n = int(s.to - s.from);
@@ -335,11 +345,16 @@
     button("Assistir Episódio " + std::to_string(e.number), PLAY, X, 560, W, 38, side && v.side == 2, true);
     button("Ver Todas as Temporadas", LIST, X, 602, W, 36, side && v.side == 3, false);
   }
+  void episodesNote(const tv::Title& t, float x, float y, float w, bool on) {
+    if (t.info == 3) { label(SMALL, "Não consegui buscar os episódios.", x, y - 22, WHITE, w); button("Tentar de novo", BOLT, x, y, w, 44, on, true); }
+    else label(BODY, "Buscando os episódios", x + w / 2, y + 22, LIME, w, 1);
+  }
   struct Option { std::string name; int icon; int action; };  // 0 = continuar/assistir, 1 = do começo, 2 = favoritar
   std::vector<Option> sideOptions(const View& v, const tv::Title& t) {
+    if (pending(t)) return {{t.info == 3 ? "Tentar de novo" : "Buscando os episódios", t.info == 3 ? BOLT : HISTORY, 3}, {favorite(starOf(t)) ? "Tirar dos Favoritos" : "Adicionar aos Favoritos", STAR, 2}};
     std::vector<Option> out{{resumeText(t, v), PLAY, 0}};
     if (v.resume) out.push_back({v.series ? "Desde o Primeiro Episódio" : "Assistir do Começo", ARROW, 1});
-    out.push_back({favorite(t.items[0].index) ? "Tirar dos Favoritos" : "Adicionar aos Favoritos", STAR, 2});
+    out.push_back({favorite(starOf(t)) ? "Tirar dos Favoritos" : "Adicionar aos Favoritos", STAR, 2});
     return out;
   }
   void opened(View& v) {
@@ -355,25 +370,28 @@
       for (auto& e : t.items) if (e.season != last) { ++seasons; last = e.season; }
       float x = 26 + (i % 4) * 119.f, y = 178 + (i / 4) * 149.f;
       if (on && v.focus != F_GRID) { gfx::rect(g, x - 3, y - 3, 114, 146, GREEN, 7); }
-      poster(t, x, y, 108, 140, 140, on && v.focus == F_GRID, seasons == 1 ? "1 Temporada" : std::to_string(seasons) + " Temporadas");
+      poster(t, x, y, 108, 140, 140, on && v.focus == F_GRID, pending(t) ? "" : seasons == 1 ? "1 Temporada" : std::to_string(seasons) + " Temporadas");
     }
     pager(v, 259, 634);
     auto* t = current(v);
     if (!t) return;
     const float X = 506, W = 378;
     panel(X, 134, W, 504);
-    hero(*t, X + 1, 135, W - 2, 206);
-    lines(TITLE, t->name, X + 16, 366, 30, WHITE, W - 32, 2);
+    float shift = t->plot.empty() ? 0 : 66;
+    hero(*t, X + 1, 135, W - 2, 206 - shift);
+    lines(TITLE, t->name, X + 16, 366 - shift, 30, WHITE, W - 32, 2);
     bool two = gfx::textWidth(g, TITLE, t->name) > W - 32;
-    float y = two ? 428 : 402;
+    float y = (two ? 428 : 402) - shift;
     meta(*t, "", X + 16, y, W - 32);
-    label(BODY, (v.seasons.size() == 1 ? "1 Temporada" : std::to_string(v.seasons.size()) + " Temporadas") + "  •  " + (t->items.size() == 1 ? "1 Episódio" : std::to_string(t->items.size()) + " Episódios"), X + 16, y + 32, LIME, W - 32);
+    if (shift) lines(SMALL, t->plot, X + 16, y + 62, 21, rgb(0xd5ddd7), W - 32, (two ? 3 : 4) + (v.resume && !pending(*t) ? 0 : 2));
+    if (!pending(*t)) label(BODY, (v.seasons.size() == 1 ? "1 Temporada" : std::to_string(v.seasons.size()) + " Temporadas") + "  •  " + (t->items.size() == 1 ? "1 Episódio" : std::to_string(t->items.size()) + " Episódios"), X + 16, y + 32, LIME, W - 32);
     auto options = sideOptions(v, *t);
     for (size_t i = 0; i < options.size(); ++i) button(options[i].name, options[i].icon, X + 14, 628 - 50.f * (options.size() - i) + 4, W - 28, 44, v.focus == F_SIDE && v.side == (int)i, i == 0);
 
     const float E = 896, EW = 357;
     panel(E, 134, EW, 504);
     label(BODY, "Episódios", E + 14, 154, WHITE, 200);
+    if (pending(*t)) { lines(BODY, t->info == 3 ? "Não consegui buscar os episódios." : "Buscando os episódios", E + EW / 2, 376, 26, t->info == 3 ? WHITE : LIME, EW - 40, 2, 1); return; }
     seasonBar(v, E + 10, 172, EW - 20, 36, v.focus == F_EPS && v.side == 0);
     const auto& s = v.seasons[(size_t)v.season]; int n = int(s.to - s.from);
     const int rows = 6;
@@ -408,16 +426,17 @@
 
   // ------------------------------------------------------------ controle
   void step(int by, uint64_t now) { at += by; resumeAt = 0; if (const Seen* s = seen(queue[(size_t)at]); s && !s->done()) resumeAt = s->at; tune(now, 0); }
-  void shoulder(int by) {  // LB e RB: TV ao Vivo, Filmes, Séries
-    int to = ((screen == LIVE ? 0 : screen == MOVIES ? 1 : 2) + by + 3) % 3;
-    if (to == 0) openLive(0); else openCatalog(to == 2);
+  void shoulder(int by) {  // LB e RB: TV ao Vivo, Filmes, Séries, Configurações
+    int to = ((screen == LIVE ? 0 : screen == MOVIES ? 1 : screen == SHOWS ? 2 : 3) + by + 4) % 4;
+    if (to == 0) openLive(0); else if (to == 3) openSettings(); else openCatalog(to == 2);
   }
-  void star(View& v, uint64_t now) { if (auto* t = current(v)) toggleFavorite(t->items[0].index, now, t->name); }
+  void star(View& v, uint64_t now) { if (auto* t = current(v)) toggleFavorite(starOf(*t), now, t->name); }
   void act(View& v, uint64_t now) {
     auto options = sideOptions(v, *current(v));
     int action = options[(size_t)std::min(v.side, (int)options.size() - 1)].action;
-    if (action == 2) star(v, now); else watch(v, action == 1 ? 0 : v.next, action == 1, now);
+    if (action == 3) retryEpisodes(v); else if (action == 2) star(v, now); else watch(v, action == 1 ? 0 : v.next, action == 1, now);
   }
+  void retryEpisodes(View& v) { if (auto* t = current(v); t && t->info == 3) { t->info = 0; detailAsked = false; } }
   bool changeSeason(View& v, int by) {
     if (v.season + by < 0 || v.season + by >= (int)v.seasons.size()) return false;
     v.season += by; v.ep = v.epTop = 0; return true;
@@ -449,6 +468,13 @@
       return;
     }
     if (b) { if (v.open) { v.open = false; } v.focus = F_GRID; return; }
+    if (v.series && pending(*current(v))) {
+      if (v.focus == F_EPS) v.focus = F_SIDE;
+      if (left) { v.focus = F_GRID; return; }
+      if (v.open) { v.side = std::clamp(v.side + (down ? 1 : up ? -1 : 0), 0, 1); if (a) act(v, now); }
+      else if (a) retryEpisodes(v);
+      return;
+    }
     bool episodes = v.focus == F_EPS || (v.series && !v.open);
     if (!episodes) {  // botões do filme, ou da série aberta
       int most = (int)sideOptions(v, *current(v)).size() - 1;

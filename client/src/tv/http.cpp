@@ -11,12 +11,12 @@
 
 namespace tvnet {
 namespace {
-constexpr uint64_t silenceMs = 15000;
 uint64_t ticks() { return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 struct Transfer {
   const std::atomic_bool& stop;
   const Sink& sink;
   CURL* easy;
+  uint64_t patience;
   uint64_t active = ticks();
   bool refused = false, silent = false, noRange = false;
   bool middle = false;
@@ -35,7 +35,7 @@ size_t write(char* data, size_t unit, size_t count, void* user) {
 int progress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
   auto& t = *static_cast<Transfer*>(user);
   if (t.stop) return 1;
-  if (ticks() - t.active > silenceMs) { t.silent = true; return 1; }
+  if (ticks() - t.active > t.patience) { t.silent = true; return 1; }
   return 0;
 }
 }  // namespace
@@ -54,7 +54,7 @@ Reply Http::get(const Request& request, const std::atomic_bool& stop, const Sink
   if (!c) { reply.fail = Fail::Offline; reply.detail = "curl"; return reply; }
   if (stop) { reply.fail = Fail::Cancelled; return reply; }
   curl_easy_reset(c);  // mantém conexões, DNS e sessões TLS
-  Transfer t{stop, sink, c};
+  Transfer t{stop, sink, c, (uint64_t)request.silenceMs};
   t.middle = request.offset > 0;
   std::string range = std::to_string(request.offset) + "-";
   char detail[CURL_ERROR_SIZE] = {};
@@ -71,7 +71,7 @@ Reply Http::get(const Request& request, const std::atomic_bool& stop, const Sink
   set(CURLOPT_SSL_VERIFYPEER, 1L);
   set(CURLOPT_SSL_VERIFYHOST, 2L);
   set(CURLOPT_HTTP_VERSION, long(CURL_HTTP_VERSION_1_1));
-  set(CURLOPT_USERAGENT, request.agent.empty() ? "360TV/0.5" : request.agent.c_str());
+  set(CURLOPT_USERAGENT, request.agent.empty() ? "360TV/0.6" : request.agent.c_str());
   if (!request.referrer.empty()) set(CURLOPT_REFERER, request.referrer.c_str());
   if (request.offset > 0) set(CURLOPT_RANGE, range.c_str());
   set(CURLOPT_CONNECTTIMEOUT_MS, 10000L);

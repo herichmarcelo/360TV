@@ -1,6 +1,16 @@
 {
   "changes": [
     {
+      "build": 6,
+      "version": "0.6",
+      "date": "29/12/2026",
+      "items": [
+        "Tela de Configurações: coloque a sua lista pelo endereço M3U ou pelo login Xtream, com teclado na tela.",
+        "No Xtream, filmes e séries ganham sinopse e nota, e os episódios chegam quando você abre a série.",
+        "A lista fica guardada no Xbox e se atualiza sozinha uma vez por dia."
+      ]
+    },
+    {
       "build": 5,
       "version": "0.5",
       "date": "29/12/2026",

@@ -33,7 +33,7 @@ int main() {
   episode("Chaves 1x02 O Festival", "Chaves", 1, 2, "O Festival");
   episode("One Piece S1E1015", "One Piece", 1, 1015, "");
   episode("Friends T1:E03", "Friends", 1, 3, "");
-  CHECK(genre("FILMES | AÇÃO") == "AÇÃO" && genre("Séries - Drama") == "Drama" && genre("Filmes") == "Filmes" && genre("Cinema") == "Cinema" && genre("VOD: Terror;x") == "Terror");
+  CHECK(genre("FILMES | AÇÃO") == "AÇÃO" && genre("Séries - Drama") == "Drama" && genre("SÉRIES | FICÇÃO") == "FICÇÃO" && genre("Filmes") == "Filmes" && genre("Cinema") == "Cinema" && genre("VOD: Terror;x") == "Terror");
   auto list = parseM3u("#EXTM3U\n#EXTINF:-1,Canal Filmes 1x02\nhttp://a/live/1.m3u8\n#EXTINF:5400 group-title=\"Filmes | Drama\",Filme A (2001)\nhttp://a/movie/u/p/7.mp4?t=1\n"
       "#EXTINF:-1,Dark S01E02\nhttp://a/series/u/p/2.mkv\n#EXTINF:-1 tvg-logo=\"http://p\",DARK S01E01\nhttp://a/series/u/p/1.mkv\n#EXTINF:-1,Dark S02E01\nhttp://a/x.mp4\n#EXTINF:-1,TS\nhttp://a/9.ts\n");
   auto c = buildCatalog(list);

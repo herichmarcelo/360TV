@@ -15,7 +15,7 @@ struct Reply {
   bool noRange = false;   // pedimos do meio do arquivo e o servidor mandou do começo
   bool ok() const { return fail == Fail::None && status >= 200 && status < 300; }
 };
-struct Request { std::string url, agent, referrer; long timeoutMs = 0; long long offset = 0; };  // timeoutMs 0 = fluxo contínuo; só o silêncio derruba
+struct Request { std::string url, agent, referrer; long timeoutMs = 0; long long offset = 0; long silenceMs = 15000; };  // timeoutMs 0 = fluxo contínuo; só o silêncio derruba
 using Sink = std::function<bool(const char*, size_t)>;                       // false interrompe a transferência
 
 bool init();

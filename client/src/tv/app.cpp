@@ -26,6 +26,7 @@
 #include "tv/player.hpp"
 #include "tv/logos.hpp"
 #include "tv/updater.hpp"
+#include "tv/source.hpp"
 #include "tv/update_key.hpp"
 
 extern "C" const unsigned char* tv_asset(const char* name, size_t* size);  // tools/tv-embed.py
@@ -46,7 +47,7 @@ enum Icon { TV, FILM, SERIES, RADIO, STAR, HISTORY, GEAR, INFO, GLOBE, MUSIC, KI
 const Color WHITE = rgb(0xffffff), MUTED = rgb(0xa9b3ac), GREEN = rgb(0x5bdc12), LIME = rgb(0xa6ff3d), PANEL = {.03f, .055f, .045f, .84f};
 
 struct Input {
-  enum { UP, DOWN, LEFT, RIGHT, A, B, X, Y, LB, RB, N };
+  enum { UP, DOWN, LEFT, RIGHT, A, B, X, Y, LB, RB, START, N };
   bool held[N] = {}, fired[N] = {};
   uint64_t since[N] = {}, last[N] = {};
   void set(int b, bool down, uint64_t now) {
@@ -83,7 +84,7 @@ struct App {
   Input in;
   bool quit = false;
 
-  enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS, ABOUT } screen = HOME;
+  enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS, ABOUT, SETTINGS } screen = HOME;
   enum Zone { MENU, CATS, ROW } zone = MENU;
   int menu = 0, cat = 0, card = 0;
   std::vector<int> featured;
@@ -110,11 +111,12 @@ struct App {
   uint64_t seekAt = 0, endedAt = 0, savedAt = 0;
 #include "tv/app_catalog.inc"
 #include "tv/app_update.inc"
+#include "tv/app_settings.inc"
 
   explicit App(gfx::Gfx& gfx, std::string folder) : g(gfx), dir(std::move(folder)) {}
   // Antes do SDL_Quit: as threads e o som dependem dele.
   void close() {
-    updater.close(); stopSession(); closing.clear();
+    updater.close(); source.close(); stopSession(); closing.clear();
     logos.close(g); posters.close(g);
     LOG("capas: %u baixadas, %u guardadas, %u sem imagem", posters.downloaded, posters.fromDisk, posters.failed);
     LOG("logos: %u baixados, %u guardados, %u sem imagem", logos.downloaded, logos.fromDisk, logos.failed);
@@ -290,25 +292,14 @@ struct App {
   }
   bool load() {
     if (!texture("tv-fundo.png", background) || !texture("tv-icones.png", icons) || !startUpdates()) return false;
-    list = tv::parseM3u(read(dir + "lista.m3u"));
-    LOG("lista: %u canais%s", (unsigned)list.channels.size(), list.truncated ? " (cortada)" : "");
     std::string text = read(dir + "favoritos.txt");
     for (size_t at = 0; at < text.size();) {
       size_t end = std::min(text.find('\n', at), text.size());
       if (end > at) favorites.insert(text.substr(at, end - at));
       at = end + 1;
     }
-    catalog = tv::buildCatalog(list);
-    LOG("catálogo: %u ao vivo, %u filmes, %u séries", (unsigned)catalog.live.size(), (unsigned)catalog.movies.size(), (unsigned)catalog.series.size());
-    rank.assign(list.channels.size(), 0);
-    for (size_t i = 0; i < catalog.live.size(); ++i) rank[(size_t)catalog.live[i]] = int(i) + 1;
     loadHistory();
-    std::set<std::string> unique;
-    for (int i : catalog.live) unique.insert(primary(list.channels[(size_t)i].group));
-    groups = {"", "*"};
-    groups.insert(groups.end(), unique.begin(), unique.end());
-    std::sort(groups.begin() + 2, groups.end(), [](auto& a, auto& b) { return groupLabel(a) < groupLabel(b); });
-    refeature();
+    startSource();
     logos.start(dir); posters.start(dir);
     return true;
   }
@@ -320,17 +311,15 @@ struct App {
       for (int i : catalog.live) if (featured.size() < 24 && favorite(i) == (pass == 0)) featured.push_back(i);
     card = std::clamp(card, 0, std::max(0, (int)featured.size() - 1));
   }
+  bool saveFavorites() {
+    return tv::replaceFile(dir + "favoritos.txt", [&](FILE* f) { bool ok = true; for (auto& u : favorites) ok = std::fprintf(f, "%s\n", u.c_str()) > 0 && ok; return ok; });
+  }
   void toggleFavorite(int i, uint64_t now, std::string name = "") {
     const auto& c = list.channels[(size_t)i];
     if (name.empty()) name = c.name;
     bool add = !favorite(i);
     if (add) favorites.insert(c.url); else favorites.erase(c.url);
-    bool ok = false;
-    if (FILE* f = std::fopen((dir + "favoritos.txt").c_str(), "wb")) {
-      ok = true;
-      for (auto& u : favorites) ok = std::fprintf(f, "%s\n", u.c_str()) > 0 && ok;
-      ok = std::fclose(f) == 0 && ok;
-    }
+    bool ok = saveFavorites();
     say(!ok ? "Não consegui salvar os favoritos" : add ? name + " nos favoritos" : name + " saiu dos favoritos", now);
   }
   void say(std::string text, uint64_t now) { toast = std::move(text); toastUntil = now + 2500; }
@@ -407,7 +396,7 @@ struct App {
       for (const char* n : {"LB", "RB"}) { gfx::rect(g, x - 14, 671, 34, 22, WHITE, 5); gfx::rect(g, x - 12.5f, 672.5f, 31, 19, rgb(0x0b140e), 4); label(TINY, n, x + 3, 682, WHITE, 30, 1); x += 40; }
       label(BODY, "Trocar de aba", x - 8, 682, WHITE, 200);
     }
-    label(SMALL, right.empty() ? std::to_string(catalog.live.size()) + " canais na sua lista" : right, 1232, 682, MUTED, 360, 2);
+    label(SMALL, !right.empty() ? right : source.stage ? "Atualizando a sua lista" : std::to_string(catalog.live.size()) + (catalog.live.size() == 1 ? " canal na sua lista" : " canais na sua lista"), 1232, 682, MUTED, 360, 2);
   }
   // O logo do canal; enquanto não chega, ou se não existe, iniciais sobre uma cor fixa por canal.
   void badge(const tv::Channel& c, float x, float y, float w, float h, int font) {
@@ -468,7 +457,7 @@ struct App {
       if (favorite(featured[(size_t)card])) { icon(STAR, 834, 310, 24, LIME); label(SMALL, "Nos seus favoritos", 854, 310, LIME, 300); }
     } else {
       label(H2, "Coloque sua lista", 824, 136, WHITE, 400);
-      label(SMALL, "Salve o arquivo lista.m3u na pasta do 360TV", 824, 170, MUTED, 410);
+      label(SMALL, source.stage ? progressText() : "Abra Configurações e escolha de onde ela vem", 824, 170, MUTED, 410);
     }
     section("Categorias", 300, 372);
     static const struct { const char* name; int icon; tv::Kind kind; } cats[] = {{"Esportes", BALL, tv::Kind::Sports}, {"Filmes", FILM, tv::Kind::Movies},
@@ -521,7 +510,7 @@ struct App {
       label(BODY, c.name, 452, y + 26, WHITE, star ? 254 : 284);
       if (star) icon(STAR, 728, y + 26, 20, LIME);
     }
-    if (shown.empty()) label(BODY, list.channels.empty() ? "Coloque sua lista em lista.m3u" : "Nenhum canal aqui", 528, 368, MUTED, 440, 1);
+    if (shown.empty()) label(BODY, list.channels.empty() ? "Coloque sua lista em Configurações" : "Nenhum canal aqui", 528, 368, MUTED, 440, 1);
     if ((int)shown.size() > rows) {
       float h = std::max(30.f, 488.f * rows / shown.size()), y = 142 + (488 - h) * top / (shown.size() - rows);
       gfx::rect(g, 756, 142, 5, 488, rgb(0xffffff, .12f), 2); gfx::rect(g, 756, y, 5, h, GREEN, 2);
@@ -539,8 +528,9 @@ struct App {
   void draw(uint64_t now) {
     // O fundo é do tamanho do canvas; em TV 4:3 ele estica junto com a margem de segurança.
     gfx::image(g, background, 0, 0, 1280, 720);
-    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else if (screen == ABOUT) about(); else catalogScreen();
+    if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else if (screen == ABOUT) about(); else if (screen == SETTINGS) settings(now); else catalogScreen();
     if (dialog) drawDialog(now);
+    if (typing) drawKeyboard(now);
     if (now < toastUntil) {
       std::string text = gfx::ellipsize(g, BODY, toast, 900);
       float w = gfx::textWidth(g, BODY, text) + 56;
@@ -553,8 +543,10 @@ struct App {
   void update(uint64_t now) {
     bool up = in.hit(Input::UP), down = in.hit(Input::DOWN), left = in.hit(Input::LEFT), right = in.hit(Input::RIGHT);
     bool a = in.hit(Input::A), b = in.hit(Input::B), x = in.hit(Input::X);
-    bool y = in.hit(Input::Y), lb = in.hit(Input::LB), rb = in.hit(Input::RB);
+    bool y = in.hit(Input::Y), lb = in.hit(Input::LB), rb = in.hit(Input::RB), start = in.hit(Input::START);
     if (dialog) { dialogInput(now, up, down, left, right, a, b); return; }
+    if (typing) { keyboardInput(up, down, left, right, a, b, x, y, lb, rb, start); return; }
+    if (screen == SETTINGS && (waiting || inForm || !(lb || rb))) { settingsInput(now, up, down, left, right, a, b); return; }
     if (screen == ABOUT) { aboutInput(up, down, a, b); return; }
     if ((lb || rb) && screen != PLAYER && screen != HOME) { shoulder(rb ? 1 : -1); return; }
     if (screen == MOVIES || screen == SHOWS) { catalogInput(now, up, down, left, right, a, b, x); return; }
@@ -598,6 +590,7 @@ struct App {
           else if (menu == 1) openCatalog(false);
           else if (menu == 2) openCatalog(true);
           else if (menu == 4) openLive(1);
+          else if (menu == 6) openSettings();
           else if (menu == 7) { screen = ABOUT; newsTop = 0; }
           else say("Essa tela ainda está sendo feita", now);
         }
@@ -692,7 +685,7 @@ int run() {
       if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) && !e.key.repeat) {
         auto k = e.key.key;
         int b = k == SDLK_UP ? Input::UP : k == SDLK_DOWN ? Input::DOWN : k == SDLK_LEFT ? Input::LEFT : k == SDLK_RIGHT ? Input::RIGHT
-              : k == SDLK_RETURN ? Input::A : k == SDLK_ESCAPE ? Input::B : k == SDLK_X ? Input::X : k == SDLK_Y ? Input::Y : k == SDLK_Q ? Input::LB : k == SDLK_E ? Input::RB : -1;
+              : k == SDLK_RETURN ? Input::A : k == SDLK_ESCAPE ? Input::B : k == SDLK_X ? Input::X : k == SDLK_Y ? Input::Y : k == SDLK_Q ? Input::LB : k == SDLK_E ? Input::RB : k == SDLK_TAB ? Input::START : -1;
         if (b >= 0) in.set(b, e.type == SDL_EVENT_KEY_DOWN, now);
       }
 #endif
@@ -704,15 +697,16 @@ int run() {
       in.set(Input::LEFT, bt(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || lx < -.6f, now); in.set(Input::RIGHT, bt(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || lx > .6f, now);
       in.set(Input::A, bt(SDL_GAMEPAD_BUTTON_SOUTH), now); in.set(Input::B, bt(SDL_GAMEPAD_BUTTON_EAST), now);
       in.set(Input::LB, bt(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER), now); in.set(Input::RB, bt(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER), now);
-      in.set(Input::X, bt(SDL_GAMEPAD_BUTTON_WEST), now); in.set(Input::Y, bt(SDL_GAMEPAD_BUTTON_NORTH), now);
+      in.set(Input::X, bt(SDL_GAMEPAD_BUTTON_WEST), now); in.set(Input::Y, bt(SDL_GAMEPAD_BUTTON_NORTH), now); in.set(Input::START, bt(SDL_GAMEPAD_BUTTON_START), now);
     }
     if (frame % 4 == 3 && keys[key]) {
-      static const char map[] = "udlrabxy[]";
+      static const char map[] = "udlrabxy[]s";
       if (const char* at = std::strchr(map, keys[key++])) in.fired[at - map] = true;
     }
     in.tick(now);
     if (frame == 90) { app.updater.healthy(); app.updater.check(); }
     app.updatePump(now);
+    app.sourcePump(now);
     app.update(now);
     gfx::begin(g);
     app.logos.pump(g); app.posters.pump(g);

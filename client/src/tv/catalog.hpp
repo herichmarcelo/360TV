@@ -15,6 +15,10 @@ struct Title {
   std::string name, group, quality, poster;
   int year = 0;
   std::vector<Episode> items;  // filme: um item; série: em ordem de temporada e episódio
+  int show = 0, star = -1;     // série do Xtream: o número dela e o item que a representa na lista
+  int info = 0;                // detalhes: 0 = não pedidos, 2 = chegaram, 3 = falharam
+  double rating = 0;
+  std::string plot;
 };
 struct Catalog { std::vector<int> live; std::vector<Title> movies, series; };
 
@@ -113,7 +117,7 @@ inline Parsed parseName(const std::string& raw) {
 inline std::string genre(const std::string& group) {
   std::string g = group.substr(0, group.find(';'));
   auto l = lower(g);
-  for (const char* p : {"filmes", "filme", "movies", "movie", "séries", "series", "SÉRIES", "série", "serie", "vod", "canais"}) {
+  for (const char* p : {"filmes", "filme", "movies", "movie", "séries", "series", "sÉries", "série", "sÉrie", "serie", "vod", "canais"}) {
     std::string prefix = p;
     if (!starts(l, prefix) || l.size() == prefix.size()) continue;
     size_t at = prefix.size();
@@ -136,11 +140,22 @@ inline Catalog buildCatalog(Playlist& list) {
   std::unordered_map<std::string, size_t> shows;
   for (int i = 0; i < (int)list.channels.size(); ++i) {
     auto& c = list.channels[(size_t)i];
+    if (c.show) {
+      Parsed p; auto name = stripTags(c.name, p);
+      Title t{name.empty() ? c.name : name, genre(c.group), p.quality, c.logo, p.year ? p.year : c.year, {{i, 1, 0}}};
+      t.show = c.show; t.star = i; t.rating = c.rating; t.plot = c.plot;
+      out.series.push_back(std::move(t));
+      continue;
+    }
     if (mediaOf(c, Parsed{}) == Media::Live) { out.live.push_back(i); continue; }  // canal: o nome fica como veio
     auto p = parseName(c.name);
     auto kind = mediaOf(c, p);
     c.vod = true;
-    if (kind == Media::Movie) { out.movies.push_back({p.title, genre(c.group), p.quality, c.logo, p.year, {{i, 0, 0}}}); continue; }
+    if (kind == Media::Movie) {
+      Title t{p.title, genre(c.group), p.quality, c.logo, p.year ? p.year : c.year, {{i, 0, 0}}};
+      t.rating = c.rating; t.plot = c.plot;
+      out.movies.push_back(std::move(t)); continue;
+    }
     auto key = lower(p.title);
     auto it = shows.find(key);
     if (it == shows.end()) { it = shows.emplace(key, out.series.size()).first; out.series.push_back({p.title, genre(c.group), p.quality, c.logo, p.year, {}}); }
