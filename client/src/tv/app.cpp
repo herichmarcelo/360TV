@@ -1,0 +1,478 @@
+// 360TV: player de IPTV para o Xbox 360. O mesmo código roda no PC (janela do SDL) e no console (vulkan4xenon).
+// Base gráfica e de rede: Tube360 v0.4.1 (MIT, Pedro Henrique Quadro); veja LICENSE.
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <set>
+#include <string>
+#include <vector>
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
+#undef STB_TRUETYPE_IMPLEMENTATION
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#include "stb_image.h"
+
+#include "gfx.hpp"
+#include "tv/m3u.hpp"
+
+using gfx::Color;
+using gfx::rgb;
+
+namespace {
+enum Font { BODY, SMALL, H2, TITLE, LOGO, NAME, CLOCK, BIG };
+enum Icon { TV, FILM, SERIES, RADIO, STAR, HISTORY, GEAR, INFO, GLOBE, MUSIC, KIDS, ALL, SEARCH, BALL, PLAY, ARROW };
+const Color WHITE = rgb(0xffffff), MUTED = rgb(0xa9b3ac), GREEN = rgb(0x5bdc12), LIME = rgb(0xa6ff3d), PANEL = {.03f, .055f, .045f, .84f};
+
+struct Input {
+  enum { UP, DOWN, LEFT, RIGHT, A, B, X, Y, N };
+  bool held[N] = {}, fired[N] = {};
+  uint64_t since[N] = {}, last[N] = {};
+  void set(int b, bool down, uint64_t now) {
+    if (down && !held[b]) { fired[b] = true; since[b] = last[b] = now; }
+    held[b] = down;
+  }
+  void tick(uint64_t now) {
+    for (int b = UP; b <= RIGHT; ++b) if (held[b] && now - since[b] > 380 && now - last[b] > 80) { fired[b] = true; last[b] = now; }
+  }
+  bool hit(int b) { bool f = fired[b]; fired[b] = false; return f; }
+};
+
+// Nomes de grupo das listas públicas em inglês, traduzidos só para a tela.
+std::string groupLabel(const std::string& group) {
+  static const char* names[][2] = {{"General", "Geral"}, {"Undefined", "Outros"}, {"Entertainment", "Entretenimento"}, {"Movies", "Filmes"},
+      {"Series", "Séries"}, {"News", "Notícias"}, {"Religious", "Religiosos"}, {"Kids", "Infantil"}, {"Music", "Músicas"}, {"Sports", "Esportes"},
+      {"Culture", "Cultura"}, {"Education", "Educação"}, {"Legislative", "Legislativo"}, {"Documentary", "Documentários"}, {"Animation", "Animação"},
+      {"Lifestyle", "Estilo de vida"}, {"Business", "Negócios"}, {"Comedy", "Comédia"}, {"Classic", "Clássicos"}, {"Family", "Família"},
+      {"Cooking", "Culinária"}, {"Travel", "Viagem"}, {"Outdoor", "Ar livre"}, {"Public", "Públicos"}, {"Shop", "Compras"}, {"Weather", "Clima"},
+      {"Science", "Ciência"}, {"Relax", "Relaxar"}, {"Interactive", "Interativo"}};
+  for (auto& n : names) if (group == n[0]) return n[1];
+  return group.empty() ? "Outros" : group;
+}
+
+struct App {
+  gfx::Gfx& g;
+  std::string dir;
+  gfx::Tex background, icons;
+  tv::Playlist list;
+  std::set<std::string> favorites;  // por endereço do canal
+  Input in;
+  bool quit = false;
+
+  enum Screen { HOME, LIVE } screen = HOME;
+  enum Zone { MENU, CATS, ROW } zone = MENU;
+  int menu = 0, cat = 0, card = 0;
+  std::vector<int> featured;
+
+  std::vector<std::string> groups;  // vazio = todos; "*" = favoritos
+  std::vector<int> shown;
+  int group = 0, sel = 0, top = 0, groupTop = 0;
+  bool inList = false;
+  int kind = -1;                    // filtro vindo das categorias da tela inicial
+  std::string toast; uint64_t toastUntil = 0;
+
+  explicit App(gfx::Gfx& gfx, std::string folder) : g(gfx), dir(std::move(folder)) {}
+
+  // ------------------------------------------------------------ dados
+  static std::string read(const std::string& path) {
+    std::string out;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+      char buf[16384];
+      for (size_t n; (n = std::fread(buf, 1, sizeof(buf), f)) > 0;) out.append(buf, n);
+      std::fclose(f);
+    }
+    return out;
+  }
+  bool texture(const char* file, gfx::Tex& t) {
+    auto bytes = read(dir + file);
+    int w = 0, h = 0, n = 0;
+    unsigned char* px = bytes.empty() ? nullptr : stbi_load_from_memory((const stbi_uc*)bytes.data(), (int)bytes.size(), &w, &h, &n, 4);
+    if (!px) { LOG("imagem ausente ou inválida: %s", file); return false; }
+    t = gfx::makeImage(g, w, h, VK_FORMAT_R8G8B8A8_UNORM, true);
+    gfx::upload(g, t, px, (size_t)w * h * 4);
+    stbi_image_free(px);
+    return true;
+  }
+  bool load() {
+    if (!texture("tv-fundo.png", background) || !texture("tv-icones.png", icons)) return false;
+    list = tv::parseM3u(read(dir + "lista.m3u"));
+    LOG("lista: %u canais%s", (unsigned)list.channels.size(), list.truncated ? " (cortada)" : "");
+    std::string text = read(dir + "favoritos.txt");
+    for (size_t at = 0; at < text.size();) {
+      size_t end = std::min(text.find('\n', at), text.size());
+      if (end > at) favorites.insert(text.substr(at, end - at));
+      at = end + 1;
+    }
+    std::set<std::string> unique;
+    for (auto& c : list.channels) unique.insert(primary(c.group));
+    groups = {"", "*"};
+    groups.insert(groups.end(), unique.begin(), unique.end());
+    std::sort(groups.begin() + 2, groups.end(), [](auto& a, auto& b) { return groupLabel(a) < groupLabel(b); });
+    refeature();
+    return true;
+  }
+  static std::string primary(const std::string& group) { return group.substr(0, group.find(';')); }
+  bool favorite(int i) const { return favorites.count(list.channels[(size_t)i].url) > 0; }
+  void refeature() {  // favoritos primeiro; completa com o começo da lista
+    featured.clear();
+    for (int pass = 0; pass < 2; ++pass)
+      for (int i = 0; i < (int)list.channels.size() && featured.size() < 24; ++i) if (favorite(i) == (pass == 0)) featured.push_back(i);
+    card = std::clamp(card, 0, std::max(0, (int)featured.size() - 1));
+  }
+  void toggleFavorite(int i, uint64_t now) {
+    const auto& c = list.channels[(size_t)i];
+    bool add = !favorite(i);
+    if (add) favorites.insert(c.url); else favorites.erase(c.url);
+    bool ok = false;
+    if (FILE* f = std::fopen((dir + "favoritos.txt").c_str(), "wb")) {
+      ok = true;
+      for (auto& u : favorites) ok = std::fprintf(f, "%s\n", u.c_str()) > 0 && ok;
+      ok = std::fclose(f) == 0 && ok;
+    }
+    say(!ok ? "Não consegui salvar os favoritos" : add ? c.name + " nos favoritos" : c.name + " saiu dos favoritos", now);
+  }
+  void say(std::string text, uint64_t now) { toast = std::move(text); toastUntil = now + 2500; }
+  void filter() {
+    shown.clear();
+    const auto& name = groups[(size_t)group];
+    for (int i = 0; i < (int)list.channels.size(); ++i) {
+      const auto& c = list.channels[(size_t)i];
+      bool ok = kind >= 0 ? tv::matches(c, (tv::Kind)kind) : name.empty() || (name == "*" ? favorite(i) : primary(c.group) == name);
+      if (ok) shown.push_back(i);
+    }
+    sel = std::clamp(sel, 0, std::max(0, (int)shown.size() - 1));
+  }
+  void openLive(int groupIndex, int category = -1) {
+    screen = LIVE; group = groupIndex; kind = category; sel = top = 0; inList = category >= 0; filter();
+    if (shown.empty()) inList = false;
+  }
+
+  // ------------------------------------------------------------ desenho
+  void icon(int i, float cx, float cy, float size, Color c) {
+    float u = (i % 8) / 8.f, v = (i / 8) / 2.f;
+    gfx::imagePart(g, icons, cx - size / 2, cy - size / 2, size, size, u, v, u + 1 / 8.f, v + .5f, c);
+  }
+  float center(int font, float cy) const {  // topo da linha para a maiúscula ficar centrada em cy
+    const auto& f = g.fonts[(size_t)font];
+    return cy - f.ascent + .36f * f.size;
+  }
+  float label(int font, const std::string& s, float x, float cy, Color c, float maxW, int align = 0) {
+    return gfx::text(g, font, gfx::ellipsize(g, font, s, maxW), x, center(font, cy), c, align);
+  }
+  void panel(float x, float y, float w, float h, float r = 12) {
+    gfx::rect(g, x, y, w, h, {.30f, .42f, .34f, .42f}, r);
+    gfx::rect(g, x + 1, y + 1, w - 2, h - 2, PANEL, r - 1);
+  }
+  void focus(float x, float y, float w, float h, float r = 10) {  // item verde cheio, com brilho em volta
+    gfx::rect(g, x, y, w, h, {.36f, .95f, .08f, .40f}, r, 14);
+    gfx::rect(g, x - 1, y - 1, w + 2, h + 2, LIME, r + 1);
+    gfx::vgrad(g, x + 1, y + 1, w - 2, h - 2, rgb(0x56c514), rgb(0x2a7d05), r - 1);
+  }
+  void outline(float x, float y, float w, float h, float r = 10) {  // cartão escuro com borda acesa
+    gfx::rect(g, x, y, w, h, {.36f, .95f, .08f, .45f}, r, 14);
+    gfx::rect(g, x - 3, y - 3, w + 6, h + 6, LIME, r + 3);
+    gfx::vgrad(g, x, y, w, h, rgb(0x1d4a10), rgb(0x0f2a0a), r);
+  }
+  void section(const char* name, float x, float cy) {
+    gfx::rect(g, x, cy - 10, 5, 20, GREEN, 2);
+    label(H2, name, x + 16, cy, WHITE, 400);
+  }
+  void header(const char* where) {
+    float x = 52 + gfx::text(g, LOGO, "360", 52, center(LOGO, 52), GREEN);
+    x += gfx::text(g, LOGO, "TV", x, center(LOGO, 52), WHITE) + 22;
+    gfx::rect(g, x, 32, 2, 40, rgb(0xffffff, .5f));
+    label(TITLE, where, x + 24, 52, WHITE, 500);
+    std::time_t t = std::time(nullptr);
+    if (const std::tm* now = std::localtime(&t)) {
+      char clock[16], date[24];
+      std::strftime(clock, sizeof(clock), "%H:%M", now); std::strftime(date, sizeof(date), "%d/%m/%Y", now);
+      float w = gfx::textWidth(g, BODY, date);
+      label(BODY, date, 1232, 52, WHITE, 200, 2);
+      label(CLOCK, clock, 1232 - w - 24, 52, WHITE, 200, 2);
+    }
+  }
+  void footer(std::initializer_list<std::pair<char, const char*>> hints) {
+    gfx::rect(g, 32, 652, 1216, 1, rgb(0xffffff, .14f));
+    float x = 66;
+    for (auto& h : hints) {
+      Color c = h.first == 'A' ? rgb(0x4fae12) : h.first == 'B' ? rgb(0xc81e1e) : h.first == 'X' ? rgb(0x1667d9) : rgb(0xe0a800);
+      gfx::rect(g, x - 14, 668, 28, 28, c, 14);
+      gfx::text(g, SMALL, std::string(1, h.first), x, center(SMALL, 682), WHITE, 1);
+      x += 24 + label(BODY, h.second, x + 24, 682, WHITE, 260) + 44;
+    }
+    label(SMALL, std::to_string(list.channels.size()) + " canais na sua lista", 1232, 682, MUTED, 360, 2);
+  }
+  // Enquanto o logo não vem da rede: iniciais sobre uma cor fixa por canal.
+  void badge(const tv::Channel& c, float x, float y, float w, float h, int font) {
+    unsigned hash = 2166136261u;
+    for (unsigned char ch : c.name) hash = (hash ^ ch) * 16777619u;
+    static const unsigned colors[] = {0x1f5fbf, 0xb3261e, 0x7a3fc4, 0x0f8a7a, 0xb86a00, 0x3d7a1f, 0xa8326e, 0x44566c};
+    gfx::rect(g, x, y, w, h, rgb(colors[hash % 8]), 7);
+    std::string text; bool start = true;
+    for (size_t i = 0; i < c.name.size() && text.size() < 3; ++i) {
+      unsigned char ch = (unsigned char)c.name[i];
+      bool word = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch >= 128;
+      if (ch == '(' || ch == '[') break;
+      if (word && start && ch < 128) text += (char)(ch >= 'a' && ch <= 'z' ? ch - 32 : ch);
+      start = !word;
+    }
+    gfx::text(g, font, text, x + w / 2, center(font, y + h / 2), WHITE, 1);
+  }
+  void preview(const tv::Channel* c, float x, float y, float w, float h) {
+    gfx::rect(g, x - 2, y - 2, w + 4, h + 4, {.45f, .55f, .48f, .7f}, 11);
+    gfx::vgrad(g, x, y, w, h, rgb(0x14231a), rgb(0x070c09), 9);
+    icon(c ? PLAY : TV, x + w / 2, y + h / 2 - 16, 68, rgb(0xffffff, .85f));
+    label(BODY, c ? c->name : "Nenhum canal", x + w / 2, y + h / 2 + 48, MUTED, w - 60, 1);
+  }
+  void home() {
+    header("Início");
+    static const struct { const char* name; int icon; } items[] = {{"TV ao Vivo", TV}, {"Filmes", FILM}, {"Séries", SERIES}, {"Rádios", RADIO},
+        {"Favoritos", STAR}, {"Assistidos", HISTORY}, {"Configurações", GEAR}, {"Sobre", INFO}};
+    panel(30, 98, 246, 540);
+    for (int i = 0; i < 8; ++i) {
+      float y = 106 + i * 65;
+      bool on = i == menu && zone == MENU;
+      if (on) focus(36, y, 234, 58);
+      else if (i == menu) gfx::rect(g, 36, y, 234, 58, rgb(0x5bdc12, .16f), 10);
+      if (!on && i < 7 && i + 1 != menu) gfx::rect(g, 50, y + 61, 206, 1, rgb(0xffffff, .10f));
+      icon(items[i].icon, 72, y + 29, 32, WHITE);
+      label(BODY, items[i].name, 108, y + 29, WHITE, 140);
+      if (on) icon(ARROW, 252, y + 29, 20, WHITE);
+    }
+    const tv::Channel* c = featured.empty() ? nullptr : &list.channels[(size_t)featured[(size_t)card]];
+    panel(802, 98, 450, 246);
+    preview(c, 300, 100, 494, 242);
+    if (c) {
+      badge(*c, 824, 120, 92, 56, H2);
+      label(TITLE, c->name, 934, 134, WHITE, 300);
+      gfx::rect(g, 934, 154, 100, 26, rgb(0x5bdc12, .9f), 13); gfx::rect(g, 936, 156, 96, 22, rgb(0x0f2a0a), 11);
+      gfx::rect(g, 944, 163, 8, 8, GREEN, 4); label(SMALL, "AO VIVO", 957, 167, WHITE, 80);
+      label(H2, groupLabel(primary(c->group)), 824, 214, WHITE, 410);
+      label(SMALL, "Sem guia de programação para este canal", 824, 246, MUTED, 410);
+      if (favorite(featured[(size_t)card])) { icon(STAR, 834, 310, 24, LIME); label(SMALL, "Nos seus favoritos", 854, 310, LIME, 300); }
+    } else {
+      label(H2, "Coloque sua lista", 824, 136, WHITE, 400);
+      label(SMALL, "Salve o arquivo lista.m3u na pasta do 360TV", 824, 170, MUTED, 410);
+    }
+    section("Categorias", 300, 372);
+    static const struct { const char* name; int icon; tv::Kind kind; } cats[] = {{"Esportes", BALL, tv::Kind::Sports}, {"Filmes", FILM, tv::Kind::Movies},
+        {"Séries", SERIES, tv::Kind::Series}, {"Notícias", GLOBE, tv::Kind::News}, {"Músicas", MUSIC, tv::Kind::Music},
+        {"Infantil", KIDS, tv::Kind::Kids}, {"Todos", ALL, tv::Kind::All}};
+    for (int i = 0; i < 7; ++i) {
+      float x = 300 + i * 137, y = 394;
+      if (zone == CATS && i == cat) outline(x, y, 128, 90); else { panel(x, y, 128, 90, 10); }
+      icon(cats[i].icon, x + 64, y + 34, 38, WHITE);
+      label(BODY, cats[i].name, x + 64, y + 70, WHITE, 120, 1);
+    }
+    section("Canais em Destaque", 300, 514);
+    int first = std::clamp(card - 3, 0, std::max(0, (int)featured.size() - 7));
+    for (int i = 0; i < 7 && first + i < (int)featured.size(); ++i) {
+      float x = 300 + i * 137, y = 536;
+      const auto& ch = list.channels[(size_t)featured[(size_t)(first + i)]];
+      if (zone == ROW && first + i == card) outline(x, y, 128, 98); else panel(x, y, 128, 98, 10);
+      badge(ch, x + 24, y + 12, 80, 48, H2);
+      label(SMALL, ch.name, x + 64, y + 79, WHITE, 114, 1);
+    }
+    if (first > 0) icon(ARROW, 288, 585, -18, WHITE);
+    if (first + 7 < (int)featured.size()) icon(ARROW, 1262, 585, 18, WHITE);
+    if (zone == ROW) footer({{'A', "Assistir"}, {'B', "Voltar"}, {'X', "Favoritar"}});
+    else footer({{'A', "Selecionar"}, {'B', zone == MENU ? "Sair" : "Voltar"}});
+  }
+  void live() {
+    header(kind >= 0 ? "Categoria" : "TV ao Vivo");
+    panel(30, 98, 246, 540);
+    const int rows = 9;
+    groupTop = std::clamp(groupTop, std::max(0, group - rows + 1), group);
+    for (int i = 0; i < rows && groupTop + i < (int)groups.size(); ++i) {
+      int k = groupTop + i; float y = 106 + i * 58;
+      bool on = k == group && kind < 0;
+      if (on && !inList) focus(36, y, 234, 52);
+      else if (on) gfx::rect(g, 36, y, 234, 52, rgb(0x5bdc12, .22f), 10);
+      icon(groups[(size_t)k].empty() ? TV : groups[(size_t)k] == "*" ? STAR : ALL, 64, y + 26, 24, WHITE);
+      label(BODY, groups[(size_t)k].empty() ? "Todos os Canais" : groups[(size_t)k] == "*" ? "Favoritos" : groupLabel(groups[(size_t)k]), 90, y + 26, WHITE, 174);
+    }
+    panel(288, 98, 480, 540);
+    top = std::clamp(top, std::max(0, sel - rows + 1), sel);
+    for (int i = 0; i < rows && top + i < (int)shown.size(); ++i) {
+      int k = top + i, index = shown[(size_t)k]; float y = 106 + i * 58;
+      const auto& c = list.channels[(size_t)index];
+      if (k == sel && inList) focus(294, y, 454, 52);
+      else if (i) gfx::rect(g, 306, y - 3, 430, 1, rgb(0xffffff, .10f));
+      char number[16]; std::snprintf(number, sizeof(number), "%03d", index + 1);
+      label(BODY, number, 308, y + 26, WHITE, 70);
+      badge(c, 376, y + 6, 62, 40, BODY);
+      bool star = favorite(index);
+      label(BODY, c.name, 452, y + 26, WHITE, star ? 254 : 284);
+      if (star) icon(STAR, 728, y + 26, 20, LIME);
+    }
+    if (shown.empty()) label(BODY, list.channels.empty() ? "Coloque sua lista em lista.m3u" : "Nenhum canal aqui", 528, 368, MUTED, 440, 1);
+    if ((int)shown.size() > rows) {
+      float h = std::max(30.f, 524.f * rows / shown.size()), y = 106 + (524 - h) * top / (shown.size() - rows);
+      gfx::rect(g, 756, 106, 5, 524, rgb(0xffffff, .12f), 2); gfx::rect(g, 756, y, 5, h, GREEN, 2);
+    }
+    const tv::Channel* c = shown.empty() ? nullptr : &list.channels[(size_t)shown[(size_t)sel]];
+    preview(c, 784, 100, 466, 262);
+    if (c) {
+      label(TITLE, c->name, 784, 396, WHITE, 466);
+      label(BODY, groupLabel(primary(c->group)), 784, 430, MUTED, 466);
+      section("Guia de programação", 784, 480);
+      label(SMALL, "Este canal ainda não tem guia.", 784, 514, MUTED, 466);
+    }
+    footer({{'A', inList ? "Assistir" : "Abrir"}, {'B', "Voltar"}, {'X', "Favoritar"}});
+  }
+  void draw(uint64_t now) {
+    // O fundo é do tamanho do canvas; em TV 4:3 ele estica junto com a margem de segurança.
+    gfx::image(g, background, 0, 0, 1280, 720);
+    if (screen == HOME) home(); else live();
+    if (now < toastUntil) {
+      std::string text = gfx::ellipsize(g, BODY, toast, 900);
+      float w = gfx::textWidth(g, BODY, text) + 56;
+      gfx::rect(g, 640 - w / 2, 588, w, 46, GREEN, 23); gfx::rect(g, 641 - w / 2, 589, w - 2, 44, rgb(0x0c1a0a), 22);
+      gfx::text(g, BODY, text, 640, center(BODY, 611), WHITE, 1);
+    }
+  }
+
+  // ------------------------------------------------------------ controle
+  void update(uint64_t now) {
+    bool up = in.hit(Input::UP), down = in.hit(Input::DOWN), left = in.hit(Input::LEFT), right = in.hit(Input::RIGHT);
+    bool a = in.hit(Input::A), b = in.hit(Input::B), x = in.hit(Input::X);
+    in.hit(Input::Y);
+    if (screen == HOME) {
+      if (zone == MENU) {
+        if (up && menu > 0) --menu;
+        if (down && menu < 7) ++menu;
+        if (right) zone = CATS;
+        if (b) quit = true;
+        if (a) {
+          if (menu == 0) openLive(0);
+          else if (menu == 1) openLive(0, (int)tv::Kind::Movies);
+          else if (menu == 2) openLive(0, (int)tv::Kind::Series);
+          else if (menu == 4) openLive(1);
+          else if (menu == 7) say("360TV 0.1, feito sobre o Tube360 v0.4.1 (MIT)", now);
+          else say("Essa tela ainda está sendo feita", now);
+        }
+      } else if (zone == CATS) {
+        if (left) { if (cat > 0) --cat; else zone = MENU; }
+        if (right && cat < 6) ++cat;
+        if (down && !featured.empty()) zone = ROW;
+        if (b) zone = MENU;
+        static const tv::Kind kinds[] = {tv::Kind::Sports, tv::Kind::Movies, tv::Kind::Series, tv::Kind::News, tv::Kind::Music, tv::Kind::Kids, tv::Kind::All};
+        if (a) openLive(0, cat == 6 ? -1 : (int)kinds[cat]);
+      } else {
+        if (left) { if (card > 0) --card; else zone = MENU; }
+        if (right && card + 1 < (int)featured.size()) ++card;
+        if (up) zone = CATS;
+        if (b) zone = MENU;
+        if (x) toggleFavorite(featured[(size_t)card], now);
+        if (a) say("O player entra na próxima etapa", now);
+      }
+      return;
+    }
+    if (!inList) {
+      int before = group;
+      if (up && group > 0) --group;
+      if (down && group + 1 < (int)groups.size()) ++group;
+      if (group != before || ((up || down) && kind >= 0)) { kind = -1; sel = top = 0; filter(); }
+      if ((right || a) && !shown.empty()) inList = true;
+      if (b) { screen = HOME; refeature(); }
+      return;
+    }
+    int step = up ? -1 : down ? 1 : 0;
+    if (step && !shown.empty()) sel = std::clamp(sel + step, 0, (int)shown.size() - 1);
+    if (x && !shown.empty()) {
+      toggleFavorite(shown[(size_t)sel], now);
+      if (kind < 0 && groups[(size_t)group] == "*") { filter(); if (shown.empty()) inList = false; }
+    }
+    if (a) say("O player entra na próxima etapa", now);
+    if (left) inList = false;
+    if (b) { if (kind >= 0) { screen = HOME; refeature(); } else inList = false; }
+  }
+};
+
+int run() {
+#ifdef __XSDK__
+  std::string dir;
+  bool ok = SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_EVENTS);
+#else
+  std::string dir = std::getenv("TV_ASSETS") ? std::getenv("TV_ASSETS") : "assets";
+  if (!dir.empty() && dir.back() != '/') dir += '/';
+  bool ok = SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
+#endif
+  if (!ok) { LOG("SDL: %s", SDL_GetError()); return 1; }
+  static gfx::Gfx g{};
+  // Só no PC: TV_SHOT grava a tela e sai; TV_KEYS aperta botões antes (u d l r a b x), um a cada 4 quadros.
+  const char *shot = nullptr, *keys = "";
+#ifndef __XSDK__
+  shot = std::getenv("TV_SHOT");
+  if (std::getenv("TV_KEYS")) keys = std::getenv("TV_KEYS");
+#endif
+  g.readback = shot != nullptr;
+  if (!gfx::init(g, 1280, 720, "360TV")) { LOG("vídeo: %s", SDL_GetError()); return 1; }
+  auto layout = display::layout(g.extent.width, g.extent.height, 0, gfx::outputAspect());
+  // As telas são desenhadas em 1280x720; em 4:3 a largura inteira cabe na área útil.
+  g.scale = layout.scale; g.scaleX = layout.scaleX * layout.width / 1280; g.insetX = layout.insetX; g.insetY = layout.insetY;
+  if (!gfx::loadFonts(g, dir, {{"inter-600.ttf", 20}, {"inter-600.ttf", 17}, {"inter-600.ttf", 22}, {"inter-600.ttf", 27},
+                               {"inter-700.ttf", 42}, {"inter-600.ttf", 20}, {"inter-600.ttf", 27}, {"inter-700.ttf", 34}})) { LOG("fontes não carregaram"); return 1; }
+  App app(g, dir);
+  if (!app.load()) return 1;
+  SDL_Gamepad* pad = nullptr;
+  size_t key = 0;
+  for (uint64_t frame = 0; !app.quit; ++frame) {
+    uint64_t now = SDL_GetTicks();
+    auto& in = app.in;
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      if (e.type == SDL_EVENT_QUIT) app.quit = true;
+      if (e.type == SDL_EVENT_GAMEPAD_ADDED && !pad) pad = SDL_OpenGamepad(e.gdevice.which);
+      if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && e.gdevice.which == SDL_GetGamepadID(pad)) { SDL_CloseGamepad(pad); pad = nullptr; }
+#ifndef __XSDK__
+      if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) && !e.key.repeat) {
+        auto k = e.key.key;
+        int b = k == SDLK_UP ? Input::UP : k == SDLK_DOWN ? Input::DOWN : k == SDLK_LEFT ? Input::LEFT : k == SDLK_RIGHT ? Input::RIGHT
+              : k == SDLK_RETURN ? Input::A : k == SDLK_ESCAPE ? Input::B : k == SDLK_X ? Input::X : k == SDLK_Y ? Input::Y : -1;
+        if (b >= 0) in.set(b, e.type == SDL_EVENT_KEY_DOWN, now);
+      }
+#endif
+    }
+    if (pad) {
+      auto bt = [&](SDL_GamepadButton b) { return SDL_GetGamepadButton(pad, b); };
+      float lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.f, ly = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.f;
+      in.set(Input::UP, bt(SDL_GAMEPAD_BUTTON_DPAD_UP) || ly < -.6f, now); in.set(Input::DOWN, bt(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || ly > .6f, now);
+      in.set(Input::LEFT, bt(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || lx < -.6f, now); in.set(Input::RIGHT, bt(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || lx > .6f, now);
+      in.set(Input::A, bt(SDL_GAMEPAD_BUTTON_SOUTH), now); in.set(Input::B, bt(SDL_GAMEPAD_BUTTON_EAST), now);
+      in.set(Input::X, bt(SDL_GAMEPAD_BUTTON_WEST), now); in.set(Input::Y, bt(SDL_GAMEPAD_BUTTON_NORTH), now);
+    }
+    if (frame % 4 == 3 && keys[key]) {
+      static const char map[] = "udlrabxy";
+      if (const char* at = std::strchr(map, keys[key++])) in.fired[at - map] = true;
+    }
+    in.tick(now);
+    app.update(now);
+    gfx::begin(g);
+    app.draw(now);
+    bool shoot = shot && !keys[key] && frame >= 8 + 4 * key;
+    gfx::end(g, shoot ? shot : nullptr);
+    if (shoot) app.quit = true;
+  }
+  vkDeviceWaitIdle(g.dev);
+  LOG("360TV saindo");
+  SDL_Quit();
+  return 0;
+}
+}  // namespace
+
+int main(int, char**) {
+#ifdef __XSDK__
+  boot_open("", "app");
+#else
+  boot_open(std::getenv("TV_ASSETS") ? std::getenv("TV_ASSETS") : "assets", "app");
+#endif
+  int result = run();
+  boot_close();
+  return result;
+}

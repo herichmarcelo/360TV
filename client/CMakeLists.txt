@@ -153,3 +153,11 @@ target_link_libraries(f67-speed-test PRIVATE tube360-cast tube360-yt tube360-ffm
 add_executable(f67-liveplayer EXCLUDE_FROM_ALL ../tests/f67/liveplayer.cpp)
 target_include_directories(f67-liveplayer PRIVATE src third_party)
 target_link_libraries(f67-liveplayer PRIVATE tube360-cast tube360-yt tube360-ffmpeg SDL3::SDL3)
+
+# 360TV: o app de IPTV sobre a mesma base gráfica
+add_executable(360tv src/tv/app.cpp ${SHADER_HEADERS} ${TUBE360_FONT_SOURCE})
+target_include_directories(360tv PRIVATE ${CMAKE_CURRENT_BINARY_DIR} src third_party)
+target_compile_options(360tv PRIVATE -O2 -Wall -Wno-missing-field-initializers)
+target_link_libraries(360tv PRIVATE tube360-text tube360-yt tube360-ffmpeg SDL3::SDL3 Vulkan::Vulkan)
+add_executable(tv-m3u-test EXCLUDE_FROM_ALL ../tests/tv/m3u_test.cpp)
+target_include_directories(tv-m3u-test PRIVATE src)

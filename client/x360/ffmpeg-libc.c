@@ -3,7 +3,7 @@
 #include <sys/times.h>
 #include <unistd.h>
 
-int rmdir(const char *path) {
+__attribute__((weak)) int rmdir(const char *path) {
     (void)path;
     errno = ENOSYS;
     return -1;

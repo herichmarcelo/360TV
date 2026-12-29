@@ -32,3 +32,13 @@ xsdk_add_xex(tube360 TITLE_ID 0x58545542 NAME "${APP_NAME}" VERSION 1.0.0.0)
 add_executable(tube360-launcher ../src/update/launcher.cpp ../src/update/launcher_x360.cpp)
 target_link_libraries(tube360-launcher PRIVATE tube360-yt)
 xsdk_add_xex(tube360-launcher TITLE_ID 0x58545542 NAME "${APP_NAME}" VERSION 1.0.0.0)
+
+# 360TV: title ID proprio ("3TV0")
+add_executable(360tv ../src/tv/app.cpp shaders_bundle.c ${TUBE360_FONT_SOURCE} ffmpeg-libc.c)
+target_compile_features(360tv PRIVATE cxx_std_20)
+target_compile_options(360tv PRIVATE -O2 -Wall -Wno-missing-field-initializers)
+target_include_directories(360tv PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/../src ${CMAKE_CURRENT_LIST_DIR}/../third_party
+  ${V4X}/include ${V4X}/third_party/vulkan-headers/include)
+target_link_libraries(360tv PRIVATE tube360-text tube360-yt tube360-ffmpeg ${V4X}/build/libvulkan4xenon.a SDL3::SDL3-static)
+target_link_options(360tv PRIVATE -Wl,--wrap=pthread_create -Wl,--wrap=xsdk_audio_next_frame)
+xsdk_add_xex(360tv TITLE_ID 0x33545630 NAME "360TV" VERSION 0.1.0.0)
