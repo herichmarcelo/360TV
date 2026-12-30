@@ -6,7 +6,7 @@
 
 ![Tela de Filmes do 360TV](site/app/img/filmes.jpg)
 
-> **Versão de teste.** Num Xbox 360 real, a 0.3 tocou canais ao vivo, e a 0.10 chegou pela atualização do próprio app e abriu. Filmes, séries, busca e guia foram testados só no PC.
+> **Versão de teste.** Num Xbox 360 real, a 0.3 tocou canais ao vivo. A 0.10 chegou pela atualização do próprio app e rodou com um login Xtream de cerca de 28 mil itens. Busca e guia foram testados só no PC. O 360TV não entrega lista: o login do teste é de quem testou.
 
 ## O que ele faz
 
