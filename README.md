@@ -17,7 +17,11 @@
 - Séries por temporada, continuar de onde parou, capas e logos. Sinopse e nota em servidores Xtream.
 - Aviso de versão nova com o que mudou. As atualizações são assinadas, e o app volta sozinho para a anterior se a nova não abrir.
 
-O 360TV não traz canais. Use listas de conteúdo que você tem direito de assistir.
+## É só um player
+
+O 360TV reproduz a lista que você colocar. Ele não hospeda, não transmite, não vende e não fornece filmes, séries, canais nem listas de canais, e não indica provedores. O Xbox se conecta direto ao servidor da lista escolhida.
+
+A única lista que vem junto é de teste, com vídeos de licença aberta guardados no Internet Archive. Use só conteúdo que você tem direito de assistir.
 
 ## Instalar
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>360TV para Xbox 360</title>
-<meta name="description" content="Player de IPTV nativo para Xbox 360 desbloqueado: TV ao vivo, filmes e séries da sua própria lista M3U ou Xtream, sem PC ligado.">
+<meta name="description" content="Player de IPTV nativo para Xbox 360 desbloqueado: TV ao vivo, filmes e séries da sua própria lista M3U ou Xtream. Não fornece canais, filmes nem séries.">
 <meta name="theme-color" content="#040805">
 <meta property="og:title" content="360TV para Xbox 360">
 <meta property="og:description" content="TV ao vivo, filmes e séries da sua lista, direto no console. Grátis e de código aberto.">
@@ -71,6 +71,8 @@ section{padding-block:clamp(56px,8vw,112px)}
 code{font:600 .92em ui-monospace,Consolas,monospace;color:var(--lime);overflow-wrap:anywhere}
 .note{margin-top:44px;padding:20px 24px;border-radius:12px;background:#13290f;max-width:none}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(36px,6vw,96px)}
+.lead{margin-top:20px;font-size:19px;color:#dbe5dd}
+.plain{list-style:none;margin:0;padding:0}.plain li{padding:18px 0;border-top:1px solid var(--line);color:var(--soft)}.plain li:first-child{border:0;padding-top:4px}.plain b{display:block;color:var(--ink);font-weight:600}
 .news{margin-top:28px}
 .news h3{margin-top:26px;color:var(--lime)}.news h3 span{color:var(--soft);font-weight:400;font-size:16px;margin-left:8px}
 .news ul{margin:10px 0 0;padding-left:20px;color:#dbe5dd}.news li{margin-top:6px}.news li::marker{color:var(--green)}
@@ -92,7 +94,7 @@ footer p{max-width:90ch}footer p+p{margin-top:12px}
 <body>
 <header><div class="wrap">
   <a class="logo" href="#topo" aria-label="360TV, início"><b>360</b>TV</a>
-  <nav aria-label="Seções"><a href="#telas">Telas</a><a href="#instalar">Instalar</a><a href="#novidades">Novidades</a><a href="{{REPO}}">GitHub</a></nav>
+  <nav aria-label="Seções"><a href="#aviso">Aviso</a><a href="#telas">Telas</a><a href="#instalar">Instalar</a><a href="#novidades">Novidades</a><a href="{{REPO}}">GitHub</a></nav>
   <a class="btn main small" href="../baixar/">Baixar</a>
 </div></header>
 <main id="topo">
@@ -101,7 +103,7 @@ footer p{max-width:90ch}footer p+p{margin-top:12px}
     <h1>Sua lista de TV no Xbox 360</h1>
     <p>O 360TV toca canais ao vivo, filmes e séries da sua lista M3U ou Xtream direto no console. O PC pode ficar desligado.</p>
     <div class="go"><a class="btn main" href="../baixar/">Baixar versão {{VERSAO}}</a><a class="btn" href="#instalar">Como instalar</a></div>
-    <small>Grátis e de código aberto. Só para Xbox 360 desbloqueado.</small>
+    <small>É só um player: não vem com canais, filmes nem séries. Grátis, de código aberto e só para Xbox 360 desbloqueado.</small>
   </div>
   <div class="tv"><img src="img/filmes.jpg" width="1280" height="720" alt="Tela de Filmes do 360TV, com capas, categorias e o botão Assistir Agora"></div>
 </div></div>
@@ -111,6 +113,16 @@ footer p{max-width:90ch}footer p+p{margin-top:12px}
   <li><b>Som</b><span>AAC, AC3 e MP3</span></li>
   <li><b>Lista</b><span>Arquivo, endereço M3U ou login Xtream</span></li>
 </ul></div></div>
+
+<section id="aviso" class="deep"><div class="wrap two">
+  <div><h2>O 360TV é só um player</h2><p class="lead">Ele reproduz a lista que você colocar, como um programa que abre os seus vídeos. O 360TV não hospeda, não transmite, não vende e não fornece filmes, séries, canais nem listas de canais.</p></div>
+  <ul class="plain">
+    <li><b>O conteúdo não passa por aqui.</b> O Xbox se conecta direto ao servidor da lista que você escolheu. O projeto não tem servidor de vídeo.</li>
+    <li><b>Não indicamos listas nem provedores.</b> Também não vendemos assinatura.</li>
+    <li><b>A lista é responsabilidade sua.</b> Use só conteúdo que você tem direito de assistir.</li>
+    <li><b>A única lista que vem junto é de teste.</b> São poucos vídeos de licença aberta, como os filmes da Blender Foundation, guardados no Internet Archive.</li>
+  </ul>
+</div></section>
 
 <section id="telas"><div class="wrap">
   <div class="row">
@@ -149,7 +161,9 @@ footer p{max-width:90ch}footer p+p{margin-top:12px}
 <section id="novidades"><div class="wrap two">
   <div><h2>Novidades</h2><div class="news">{{NOVIDADES}}</div></div>
   <div><h2>Perguntas comuns</h2><div style="margin-top:28px">
-    <details open><summary>O 360TV vem com canais?</summary><p>Não. Ele é só o player: o que aparece vem da lista que você colocar. Use listas de conteúdo que você tem direito de assistir.</p></details>
+    <details open><summary>O 360TV vem com canais?</summary><p>Não. Ele é só o player: o que aparece vem da lista que você colocar. Junto vem apenas uma lista de teste, com vídeos de licença aberta.</p></details>
+    <details><summary>Vocês passam ou vendem lista?</summary><p>Não. O projeto não fornece, não vende e não indica listas de canais ou provedores. Pedidos de lista no GitHub não são atendidos.</p></details>
+    <details><summary>Vi um conteúdo meu numa lista. O 360TV pode tirar?</summary><p>O 360TV não hospeda esse conteúdo nem controla listas de terceiros, então não tem como tirá-lo do ar. Quem pode fazer isso é o servidor onde ele está. Se o assunto for algo deste site ou do repositório, <a href="{{REPO}}/issues">avise no GitHub</a>.</p></details>
     <details><summary>Funciona em console bloqueado?</summary><p>Não. O console precisa rodar programas caseiros, com RGH, JTAG ou outro desbloqueio.</p></details>
     <details><summary>Roda vídeo em 4K ou H.265?</summary><p>Não. O Xbox 360 não dá conta. Prefira H.264 em até 720p; vídeos em 1080p podem engasgar.</p></details>
     <details><summary>Meu login fica protegido?</summary><p>Ele fica só no seu console e só é enviado ao servidor que você digitou, mas é guardado em texto simples na pasta do app. Não compartilhe essa pasta depois de usar.</p></details>
@@ -160,6 +174,7 @@ footer p{max-width:90ch}footer p+p{margin-top:12px}
 <section class="end"><div class="wrap"><h2>Ligue o console e assista</h2><div class="go"><a class="btn main" href="../baixar/">Baixar 360TV {{VERSAO}}</a><a class="btn" href="{{REPO}}">Ver o código</a></div></div></section>
 </main>
 <footer><div class="wrap">
+  <p>O 360TV é somente um reprodutor. Não hospeda, não transmite e não fornece filmes, séries, canais nem listas de canais. O conteúdo é da lista que cada pessoa coloca e de responsabilidade dela.</p>
   <p>360TV é software livre, licença MIT, feito sobre o <a href="https://github.com/revive360/tube360">Tube360</a> de Pedro Henrique Quadro, com xsdk e vulkan4xenon. Projeto independente, sem ligação com a Microsoft. Xbox 360 é marca da Microsoft.</p>
   <p>Os canais e programas que aparecem no Início são de exemplo. Nas telas: Tears of Steel, Sintel, Big Buck Bunny, Elephants Dream e Caminandes, da Blender Foundation (Creative Commons Atribuição), e Pioneer One (Creative Commons).</p>
 </div></footer>
