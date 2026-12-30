@@ -107,29 +107,30 @@
   void about() {
     using U = tv::Updater;
     header("Sobre");
-    panel(30, 98, 400, 540);
-    float x = 64 + gfx::text(g, BIG, "360", 64, center(BIG, 152), GREEN);
-    gfx::text(g, BIG, "TV", x, center(BIG, 152), WHITE);
-    label(H2, "Versão " + releases[0].version, 64, 200, WHITE, 330);
-    label(SMALL, releases[0].date, 64, 228, MUTED, 330);
-    gfx::rect(g, 64, 254, 332, 1, rgb(0xffffff, .14f));
+    tabs(7);
+    panel(30, 134, 400, 504);
+    float x = 64 + gfx::text(g, BIG, "360", 64, center(BIG, 178), GREEN);
+    gfx::text(g, BIG, "TV", x, center(BIG, 178), WHITE);
+    label(H2, "Versão " + releases[0].version, 64, 224, WHITE, 330);
+    label(SMALL, releases[0].date, 64, 250, MUTED, 330);
+    gfx::rect(g, 64, 274, 332, 1, rgb(0xffffff, .14f));
     std::string line = fresh.state == U::Checking ? "Procurando atualização" : fresh.state == U::Available || fresh.state == U::DownloadFailed ? "A versão " + fresh.app.version + " está disponível."
         : fresh.state == U::Ready ? "A versão " + fresh.app.version + " está pronta para instalar." : fresh.state == U::Current ? "Você já tem a versão mais nova."
         : fresh.state == U::CheckFailed ? fresh.error == "signature" ? "A resposta não passou na verificação." : "Não consegui consultar agora. Veja a internet e tente de novo."
         : fresh.state == U::NoAddress ? "As atualizações pela internet ainda não foram ligadas nesta versão." : "Aperte A para procurar atualização.";
-    lines(BODY, line, 64, 284, 26, fresh.state == U::Available || fresh.state == U::Ready ? LIME : WHITE, 332, 3);
-    button(hasUpdate() ? "Ver atualização" : "Procurar atualização", hasUpdate() ? BOLT : SEARCH, 64, 372, 332, 48, true, true);
-    gfx::rect(g, 64, 452, 332, 1, rgb(0xffffff, .14f));
+    lines(BODY, line, 64, 302, 26, fresh.state == U::Available || fresh.state == U::Ready ? LIME : WHITE, 332, 3);
+    button(hasUpdate() ? "Ver atualização" : "Procurar atualização", hasUpdate() ? BOLT : SEARCH, 64, 382, 332, 48, true, true);
+    gfx::rect(g, 64, 454, 332, 1, rgb(0xffffff, .14f));
     lines(SMALL, "Feito sobre o Tube360 v0.4.1, de Pedro Henrique Quadro (licença MIT). Os canais e vídeos são da lista que você colocar.", 64, 482, 24, MUTED, 332, 6);
-    panel(446, 98, 806, 540);
-    section("Novidades", 472, 130);
-    newsList(aboutNews, 476, 158, 730, 17);
-    footer({{'A', hasUpdate() ? "Ver atualização" : "Procurar"}, {'B', "Voltar"}}, newsMax ? "Cima e baixo: ver tudo" : "360TV " + releases[0].version);
+    panel(446, 134, 806, 504);
+    section("Novidades", 472, 162);
+    newsList(aboutNews, 476, 188, 730, 16);
+    footer({{'A', hasUpdate() ? "Ver atualização" : "Procurar"}, {'B', "Voltar"}}, newsMax ? "Cima e baixo: ver tudo" : "360TV " + releases[0].version, true);
   }
   void aboutInput(bool up, bool down, bool a, bool b) {
     if (up) --newsTop;
     if (down) ++newsTop;
     newsTop = std::clamp(newsTop, 0, newsMax);
-    if (b) { screen = HOME; return; }
+    if (b) { goHome(); return; }
     if (a) { if (hasUpdate()) openDialog(); else if (fresh.state != tv::Updater::Checking) updater.check(); }
   }

@@ -24,8 +24,23 @@ O lista.m3u que vem aqui só tem vídeos de licença aberta, para testar.
 
 CONTROLE
 A abre ou pausa, B volta, X favorita, Y busca, LB e RB trocam de aba.
+O menu fica no topo em todas as telas. Na primeira linha da tela, cima vai para
+ele; esquerda e direita escolhem, A abre e baixo volta para a tela.
 No canal: cima e baixo trocam. No filme: esquerda e direita andam 15 segundos.
 Na série: Y vai para o próximo episódio.
+
+NOVO NA 0.10
+Um menu só, no topo de todas as telas. O menu da esquerda, no Início, saiu, e a
+opção Rádios, que ainda não funcionava, também.
+
+O QUE TESTAR NA 0.10
+1. No Início, o menu está no topo e não há mais nada na esquerda.
+2. Esquerda e direita andam pelas oito abas, e A abre cada uma.
+3. RB, apertado oito vezes, passa por todas as abas e volta ao Início.
+4. Em cada tela, cima na primeira linha vai para o menu, e baixo volta.
+5. Segurar cima numa lista comprida para no começo dela, sem pular para o menu.
+6. B dentro de uma aba volta ao Início. B no menu do Início sai do app.
+7. Abra um canal e um filme: B volta para a mesma tela de antes.
 
 PROBLEMAS
 Antes de abrir de novo, guarde os arquivos .log desta pasta e conte em

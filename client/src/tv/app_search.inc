@@ -1,7 +1,7 @@
   // Incluído dentro de struct App: Busca. A lista e os detalhes são os mesmos de Favoritos e Histórico; muda a coluna da esquerda.
   static constexpr size_t searchMost = 300;
   std::string query;
-  Screen searchFrom = HOME;
+  Screen searchFrom = HOME; bool searchBar = false;
   int searchRow = 0, searchCol = 0;
   size_t searchTotal = 0, searchKinds[3] = {};
   struct Name { std::string text; Kept what; };
@@ -40,13 +40,13 @@
     if (s.rows.empty()) s.focus = Shelf::CATS;
   }
   void openSearch() {
-    searchFrom = screen; screen = SEARCHING;
+    searchFrom = screen; screen = SEARCHING; searchBar = bar; bar = false;
     auto& s = shelves[2]; s.sel = s.top = 0; s.focus = Shelf::CATS;
     query.clear(); searchRow = searchCol = 0;
     searchNow();
   }
   void closeSearch() {  // os favoritos podem ter mudado enquanto isso
-    screen = searchFrom;
+    screen = searchFrom; bar = searchBar; menu = tabNow();
     if (screen == HOME) refeature();
     else if (screen == LIVE) { filter(); if (shown.empty()) inList = false; }
     else if (screen == FAVORITES || screen == HISTORIC) buildShelf();
@@ -80,7 +80,7 @@
     else { query.clear(); searchAgain(); }
   }
   void drawSearchKeys(uint64_t now) {
-    auto& s = shelves[2]; bool on = s.focus == Shelf::CATS;
+    auto& s = shelves[2]; bool on = s.focus == Shelf::CATS && !bar;
     gfx::rect(g, 35, 142, 212, 42, on ? LIME : rgb(0xffffff, .3f), 8); gfx::rect(g, 36, 143, 210, 40, rgb(0x050a07), 7);
     std::string text = query;
     while (gfx::textWidth(g, BODY, text) > 186) text.erase(0, 1);

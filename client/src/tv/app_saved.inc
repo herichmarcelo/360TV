@@ -128,7 +128,7 @@
     if (s.focus == Shelf::CATS) {
       int to = std::clamp(s.cat + (down ? 1 : up ? -1 : 0), 0, cats - 1);
       if (to != s.cat) { s.cat = to; s.sel = s.top = 0; pickShelf(); return; }
-      if (b) { screen = HOME; refeature(); return; }
+      if (b) { goHome(); return; }
       if (s.cat == 5) {
         if (a && !history.empty()) {
           if (!s.sure) s.sure = true;
@@ -172,7 +172,7 @@
     bool past = screen == HISTORIC, finding = screen == SEARCHING;
     auto& s = shelf(); auto cats = shelfCats();
     header(finding ? "Busca" : past ? "Histórico" : "Favoritos");
-    tabs(finding ? -1 : past ? 4 : 3);
+    tabs(finding ? -1 : past ? 5 : 4);
     panel(27, 134, 228, 504);
     if (finding) drawSearchKeys(now);
     else for (int i = 0; i < (int)cats.size(); ++i) {

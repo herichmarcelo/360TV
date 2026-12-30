@@ -1,6 +1,16 @@
 {
   "changes": [
     {
+      "build": 10,
+      "version": "0.10",
+      "date": "30/12/2026",
+      "items": [
+        "Um menu só no app inteiro: ele fica no topo em todas as telas, também no Início e em Sobre. O menu da esquerda saiu.",
+        "Para chegar no menu, aperte para cima na primeira linha da tela. LB e RB agora trocam de aba no Início também.",
+        "Saiu a opção Rádios, que ainda não funcionava."
+      ]
+    },
+    {
       "build": 9,
       "version": "0.9",
       "date": "29/12/2026",

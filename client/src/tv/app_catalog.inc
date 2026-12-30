@@ -146,16 +146,25 @@
   }
 
   // ------------------------------------------------------------ peças
+  // O menu do app, igual em todas as telas. A largura de cada aba acompanha o nome.
+  static constexpr int tabCount = 8;
   void tabs(int active) {
-    static const struct { const char* name; int icon; } items[] = {{"TV ao Vivo", TV}, {"Filmes", FILM}, {"Séries", SERIES}, {"Favoritos", STAR}, {"Histórico", HISTORY}, {"Configurações", GEAR}};
-    for (int i = 0; i < 6; ++i) {
-      float x = 27 + i * 205.f, w = 201;
-      if (i == active) focus(x, 84, w, 40, 8); else panel(x, 84, w, 40, 8);
-      Color c = WHITE;
-      float t = gfx::textWidth(g, BODY, items[i].name), left = x + (w - t - 38) / 2;
-      icon(items[i].icon, left + 13, 104, 26, c);
-      label(BODY, items[i].name, left + 38, 104, c, 150);
+    static const struct { const char* name; int icon; } items[tabCount] = {{"Início", ALL}, {"TV ao Vivo", TV}, {"Filmes", FILM}, {"Séries", SERIES}, {"Favoritos", STAR}, {"Histórico", HISTORY}, {"Configurações", GEAR}, {"Sobre", INFO}};
+    float names = 0, x = 27;
+    for (auto& i : items) names += gfx::textWidth(g, BODY, i.name);
+    const float gap = 4, extra = (1225 - gap * (tabCount - 1) - names) / tabCount;
+    bool was = faded; faded = false;
+    for (int i = 0; i < tabCount; ++i) {
+      float t = gfx::textWidth(g, BODY, items[i].name), w = t + extra, left = x + (w - t - 32) / 2;
+      if (bar && i == menu) focus(x, 84, w, 40, 8);
+      else if (i == active) { gfx::rect(g, x, 84, w, 40, rgb(0x5bdc12, .8f), 8); gfx::vgrad(g, x + 1, 85, w - 2, 38, rgb(0x1d4a10), rgb(0x0f2a0a), 7); }
+      else panel(x, 84, w, 40, 8);
+      icon(items[i].icon, left + 12, 104, 24, WHITE);
+      label(BODY, items[i].name, left + 32, 104, WHITE, t + 2);
+      if (i == tabCount - 1 && hasUpdate()) { gfx::rect(g, x + w - 13, 80, 14, 14, rgb(0x0c1a0a), 7); gfx::rect(g, x + w - 11, 82, 10, 10, LIME, 5); }  // saiu versão nova
+      x += w + gap;
     }
+    faded = was;
   }
   void lines(int font, const std::string& s, float x, float cy, float step, Color c, float maxW, int most, int align = 0) {
     std::string line, word; int used = 0;
@@ -171,7 +180,8 @@
   }
   // cut = quanto da altura aparece (a última fileira é cortada, como na referência).
   void poster(const tv::Title& t, float x, float y, float w, float h, float cut, bool on, const std::string& note = "") {
-    if (on) { gfx::rect(g, x, y, w, cut, {.36f, .95f, .08f, .55f}, 8, 16); gfx::rect(g, x - 4, y - 4, w + 8, cut + 8, LIME, 9); }
+    if (on && faded) gfx::rect(g, x - 3, y - 3, w + 6, cut + 6, GREEN, 7);
+    else if (on) { gfx::rect(g, x, y, w, cut, {.36f, .95f, .08f, .55f}, 8, 16); gfx::rect(g, x - 4, y - 4, w + 8, cut + 8, LIME, 9); }
     else gfx::rect(g, x - 1, y - 1, w + 2, cut + 2, {.45f, .55f, .48f, .55f}, 5);
     const auto* slot = posters.get(t.poster, SDL_GetTicks());
     if (slot && slot->fills) {
@@ -260,7 +270,7 @@
     auto& v = view();
     pick(v);
     header(v.series ? "Séries" : "Filmes");
-    tabs(v.series ? 2 : 1);
+    tabs(v.series ? 3 : 2);
     std::string count = std::to_string(titles(v).size()) + (v.series ? titles(v).size() == 1 ? " série na sua lista" : " séries na sua lista" : titles(v).size() == 1 ? " filme na sua lista" : " filmes na sua lista");
     if (titles(v).empty()) {
       panel(240, 220, 800, 300);
@@ -429,9 +439,34 @@
 
   // ------------------------------------------------------------ controle
   void step(int by, uint64_t now) { at += by; resumeAt = 0; if (const Seen* s = seen(queue[(size_t)at]); s && !s->done()) resumeAt = s->at; tune(now, 0); }
-  void shoulder(int by) {  // LB e RB passam pelas seis abas
-    int to = ((screen == LIVE ? 0 : screen == MOVIES ? 1 : screen == SHOWS ? 2 : screen == FAVORITES ? 3 : screen == HISTORIC ? 4 : 5) + by + 6) % 6;
-    if (to == 0) openLive(0); else if (to < 3) openCatalog(to == 2); else if (to < 5) openShelf(to == 4); else openSettings();
+  static int tabOf(Screen s) { return s == LIVE ? 1 : s == MOVIES ? 2 : s == SHOWS ? 3 : s == FAVORITES ? 4 : s == HISTORIC ? 5 : s == SETTINGS ? 6 : s == ABOUT ? 7 : 0; }
+  int tabNow() const { return tabOf(screen == SEARCHING ? searchFrom : screen); }
+  void goHome() { screen = HOME; bar = homeBar; menu = 0; refeature(); }
+  void openTab(int to) {
+    bar = false; homeBar = true;
+    if (to == 0) { screen = HOME; zone = CATS; refeature(); }
+    else if (to == 1) openLive(0); else if (to < 4) openCatalog(to == 3); else if (to < 6) openShelf(to == 5); else if (to == 6) openSettings();
+    else { screen = ABOUT; newsTop = 0; }
+  }
+  void shoulder(int by) { openTab((tabNow() + by + tabCount) % tabCount); }  // LB e RB passam pelas abas
+  // O foco está na primeira linha da tela? Aí cima vai para o menu.
+  bool atTop() {
+    if (screen == HOME) return zone == CATS;
+    if (screen == LIVE) return inList ? sel == 0 : group == 0 && kind < 0;
+    if (screen == SETTINGS) return inForm ? row == 0 : pane == 0;
+    if (screen == ABOUT) return newsTop == 0;
+    if (shelfOn()) { auto& s = shelf(); return (s.focus == Shelf::CATS ? screen == SEARCHING ? searchRow : s.cat : s.focus == Shelf::LIST ? s.sel : s.side) == 0; }
+    auto& v = view();
+    return titles(v).empty() || (v.focus == F_CATS ? v.cat == 0 : v.focus == F_GRID ? v.sel < 4 : v.side == 0);
+  }
+  void barInput(bool down, bool left, bool right, bool a, bool b, bool y, bool lb, bool rb) {
+    if (lb || rb) { shoulder(rb ? 1 : -1); return; }
+    if (y) { if (screen == SEARCHING) { bar = false; shelf().focus = Shelf::CATS; } else openSearch(); return; }
+    if (b) { if (screen == HOME) quit = true; else { homeBar = true; goHome(); } return; }
+    if (left && menu > 0) --menu;
+    if (right && menu + 1 < tabCount) ++menu;
+    if (down || (a && menu == tabNow() && screen != SEARCHING)) bar = false;  // volta para onde estava na tela
+    else if (a) openTab(menu);
   }
   void star(View& v, uint64_t now) { if (auto* t = current(v)) toggleFavorite(starOf(*t), now, t->name); }
   void act(View& v, uint64_t now) {
@@ -448,7 +483,7 @@
     auto& v = view();
     if (titles(v).empty()) {
       if (a) openLive(0, (int)(v.series ? tv::Kind::Series : tv::Kind::Movies));
-      if (b) { screen = HOME; refeature(); }
+      if (b) goHome();
       return;
     }
     pick(v);
@@ -459,7 +494,7 @@
       int to = std::clamp(v.cat + (down ? 1 : up ? -1 : 0), 0, (int)v.cats.size() - 1);
       if (to != v.cat) { v.cat = to; v.sel = 0; }
       if (right || a) v.focus = F_GRID;
-      if (b) { screen = HOME; refeature(); }
+      if (b) goHome();
       return;
     }
     if (v.focus == F_GRID) {

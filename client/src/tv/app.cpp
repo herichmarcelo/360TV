@@ -87,7 +87,8 @@ struct App {
   bool quit = false;
 
   enum Screen { HOME, LIVE, PLAYER, MOVIES, SHOWS, ABOUT, SETTINGS, FAVORITES, HISTORIC, SEARCHING } screen = HOME;
-  enum Zone { MENU, CATS, ROW } zone = MENU;
+  enum Zone { CATS, ROW } zone = CATS;
+  bool bar = true, homeBar = true, faded = false;  // bar = foco no menu do topo; homeBar = B volta para o menu do Início; faded = o foco da tela fica apagado enquanto isso
   int menu = 0, cat = 0, card = 0;
   std::vector<int> featured;
 
@@ -369,11 +370,13 @@ struct App {
     gfx::rect(g, x + 1, y + 1, w - 2, h - 2, PANEL, r - 1);
   }
   void focus(float x, float y, float w, float h, float r = 10) {  // item verde cheio, com brilho em volta
+    if (faded) { gfx::rect(g, x, y, w, h, rgb(0x5bdc12, .22f), r); return; }
     gfx::rect(g, x, y, w, h, {.36f, .95f, .08f, .40f}, r, 14);
     gfx::rect(g, x - 1, y - 1, w + 2, h + 2, LIME, r + 1);
     gfx::vgrad(g, x + 1, y + 1, w - 2, h - 2, rgb(0x56c514), rgb(0x2a7d05), r - 1);
   }
   void outline(float x, float y, float w, float h, float r = 10) {  // cartão escuro com borda acesa
+    if (faded) { panel(x, y, w, h, r); return; }
     gfx::rect(g, x, y, w, h, {.36f, .95f, .08f, .45f}, r, 14);
     gfx::rect(g, x - 3, y - 3, w + 6, h + 6, LIME, r + 3);
     gfx::vgrad(g, x, y, w, h, rgb(0x1d4a10), rgb(0x0f2a0a), r);
@@ -397,6 +400,7 @@ struct App {
     }
   }
   void footer(std::initializer_list<std::pair<char, const char*>> hints, const std::string& right = "", bool shoulders = false) {
+    if (faded) { faded = false; footer({{'A', "Abrir"}, {'B', screen == HOME ? "Sair" : "Início"}, {'Y', "Buscar"}}, right, true); return; }  // o rodapé fecha a tela
     gfx::rect(g, 32, 652, 1216, 1, rgb(0xffffff, .14f));
     float x = 66;
     for (auto& h : hints) {
@@ -443,61 +447,48 @@ struct App {
   }
   void home() {
     header("Início");
-    static const struct { const char* name; int icon; } items[] = {{"TV ao Vivo", TV}, {"Filmes", FILM}, {"Séries", SERIES}, {"Rádios", RADIO},
-        {"Favoritos", STAR}, {"Assistidos", HISTORY}, {"Configurações", GEAR}, {"Sobre", INFO}};
-    panel(30, 98, 246, 540);
-    for (int i = 0; i < 8; ++i) {
-      float y = 106 + i * 65;
-      bool on = i == menu && zone == MENU;
-      if (on) focus(36, y, 234, 58);
-      else if (i == menu) gfx::rect(g, 36, y, 234, 58, rgb(0x5bdc12, .16f), 10);
-      if (!on && i < 7 && i + 1 != menu) gfx::rect(g, 50, y + 61, 206, 1, rgb(0xffffff, .10f));
-      icon(items[i].icon, 72, y + 29, 32, WHITE);
-      label(BODY, items[i].name, 108, y + 29, WHITE, 140);
-      if (on) icon(ARROW, 252, y + 29, 20, WHITE);
-      if (i == 7 && hasUpdate()) { gfx::rect(g, 170, y + 19, 62, 20, on ? WHITE : GREEN, 10); label(TINY, "NOVA", 201, y + 29, rgb(0x0c1a0a), 60, 1); }
-    }
+    tabs(0);
     const tv::Channel* c = featured.empty() ? nullptr : &list.channels[(size_t)featured[(size_t)card]];
-    panel(802, 98, 450, 246);
-    preview(c, 300, 100, 494, 242);
+    panel(565, 134, 687, 210);
+    preview(c, 29, 136, 520, 206);
     if (c) {
-      badge(*c, 824, 120, 92, 56, H2);
-      label(TITLE, c->name, 934, 134, WHITE, 300);
-      gfx::rect(g, 934, 154, 100, 26, rgb(0x5bdc12, .9f), 13); gfx::rect(g, 936, 156, 96, 22, rgb(0x0f2a0a), 11);
-      gfx::rect(g, 944, 163, 8, 8, GREEN, 4); label(SMALL, "AO VIVO", 957, 167, WHITE, 80);
-      if (favorite(featured[(size_t)card])) icon(STAR, 1054, 167, 22, LIME);
-      label(SMALL, groupLabel(primary(c->group)), 824, 202, MUTED, 410);
-      guideBox(featured[(size_t)card], 824, 234, 406, 328, false);
+      badge(*c, 587, 154, 92, 56, H2);
+      label(TITLE, c->name, 697, 168, WHITE, 530);
+      gfx::rect(g, 697, 187, 100, 26, rgb(0x5bdc12, .9f), 13); gfx::rect(g, 699, 189, 96, 22, rgb(0x0f2a0a), 11);
+      gfx::rect(g, 707, 196, 8, 8, GREEN, 4); label(SMALL, "AO VIVO", 720, 200, WHITE, 80);
+      if (favorite(featured[(size_t)card])) icon(STAR, 1218, 168, 22, LIME);
+      label(SMALL, groupLabel(primary(c->group)), 811, 200, MUTED, 410);
+      guideBox(featured[(size_t)card], 587, 236, 643, 332, false);
     } else {
-      label(H2, "Coloque sua lista", 824, 136, WHITE, 400);
-      label(SMALL, source.stage ? progressText() : "Abra Configurações e escolha de onde ela vem", 824, 170, MUTED, 410);
+      label(H2, "Coloque sua lista", 587, 176, WHITE, 640);
+      label(SMALL, source.stage ? progressText() : "Abra Configurações e escolha de onde ela vem", 587, 210, MUTED, 640);
     }
-    section("Categorias", 300, 372);
+    section("Categorias", 27, 372);
     static const struct { const char* name; int icon; tv::Kind kind; } cats[] = {{"Esportes", BALL, tv::Kind::Sports}, {"Filmes", FILM, tv::Kind::Movies},
         {"Séries", SERIES, tv::Kind::Series}, {"Notícias", GLOBE, tv::Kind::News}, {"Músicas", MUSIC, tv::Kind::Music},
         {"Infantil", KIDS, tv::Kind::Kids}, {"Todos", ALL, tv::Kind::All}};
     for (int i = 0; i < 7; ++i) {
-      float x = 300 + i * 137, y = 394;
-      if (zone == CATS && i == cat) outline(x, y, 128, 90); else { panel(x, y, 128, 90, 10); }
-      icon(cats[i].icon, x + 64, y + 34, 38, WHITE);
-      label(BODY, cats[i].name, x + 64, y + 70, WHITE, 120, 1);
+      float x = 27 + i * 176.5f, y = 394;
+      if (zone == CATS && i == cat) outline(x, y, 166, 90); else panel(x, y, 166, 90, 10);
+      icon(cats[i].icon, x + 83, y + 34, 38, WHITE);
+      label(BODY, cats[i].name, x + 83, y + 70, WHITE, 156, 1);
     }
-    section("Canais em Destaque", 300, 514);
+    section("Canais em Destaque", 27, 514);
     int first = std::clamp(card - 3, 0, std::max(0, (int)featured.size() - 7));
     for (int i = 0; i < 7 && first + i < (int)featured.size(); ++i) {
-      float x = 300 + i * 137, y = 536;
+      float x = 27 + i * 176.5f, y = 536;
       const auto& ch = list.channels[(size_t)featured[(size_t)(first + i)]];
-      if (zone == ROW && first + i == card) outline(x, y, 128, 98); else panel(x, y, 128, 98, 10);
-      badge(ch, x + 12, y + 16, 104, 66, TITLE);
+      if (zone == ROW && first + i == card) outline(x, y, 166, 98); else panel(x, y, 166, 98, 10);
+      badge(ch, x + 31, y + 16, 104, 66, TITLE);
     }
-    if (first > 0) icon(ARROW, 288, 585, -18, WHITE);
-    if (first + 7 < (int)featured.size()) icon(ARROW, 1262, 585, 18, WHITE);
-    if (zone == ROW) footer({{'A', "Assistir"}, {'B', "Voltar"}, {'X', "Favoritar"}, {'Y', "Buscar"}});
-    else footer({{'A', "Selecionar"}, {'B', zone == MENU ? "Sair" : "Voltar"}, {'Y', "Buscar"}});
+    if (first > 0) icon(ARROW, 13, 585, -18, WHITE);
+    if (first + 7 < (int)featured.size()) icon(ARROW, 1266, 585, 18, WHITE);
+    if (zone == ROW) footer({{'A', "Assistir"}, {'B', "Voltar"}, {'X', "Favoritar"}, {'Y', "Buscar"}}, "", true);
+    else footer({{'A', "Selecionar"}, {'B', "Voltar"}, {'Y', "Buscar"}}, "", true);
   }
   void live() {
     header(kind >= 0 ? "Categoria" : "TV ao Vivo");
-    tabs(0);
+    tabs(1);
     panel(30, 134, 246, 504);
     const int rows = 8;
     groupTop = std::clamp(groupTop, std::max(0, group - rows + 1), group);
@@ -543,7 +534,9 @@ struct App {
   void draw(uint64_t now) {
     // O fundo é do tamanho do canvas; em TV 4:3 ele estica junto com a margem de segurança.
     gfx::image(g, background, 0, 0, 1280, 720);
+    faded = bar;
     if (screen == PLAYER) player(now); else if (screen == HOME) home(); else if (screen == LIVE) live(); else if (screen == ABOUT) about(); else if (screen == SETTINGS) settings(now); else if (shelfOn()) savedScreen(now); else catalogScreen();
+    faded = false;
     if (dialog) drawDialog(now);
     if (typing) drawKeyboard(now);
     if (now < toastUntil) {
@@ -561,9 +554,14 @@ struct App {
     bool y = in.hit(Input::Y), lb = in.hit(Input::LB), rb = in.hit(Input::RB), start = in.hit(Input::START);
     if (dialog) { dialogInput(now, up, down, left, right, a, b); return; }
     if (typing) { keyboardInput(up, down, left, right, a, b, x, y, lb, rb, start); return; }
-    if (screen == SETTINGS && (waiting || inForm || !(lb || rb))) { settingsInput(now, up, down, left, right, a, b); return; }
+    if (screen != PLAYER && !waiting) {
+      if (bar) { barInput(down, left, right, a, b, y, lb, rb); return; }
+      // Segurar o botão para subir uma lista não pula para o menu: precisa de um toque novo.
+      if (up && in.since[Input::UP] == in.last[Input::UP] && atTop()) { bar = true; menu = tabNow(); return; }
+      if ((lb || rb) && !(screen == SETTINGS && inForm)) { shoulder(rb ? 1 : -1); return; }
+    }
+    if (screen == SETTINGS) { settingsInput(now, up, down, left, right, a, b); return; }
     if (screen == ABOUT) { aboutInput(up, down, a, b); return; }
-    if ((lb || rb) && screen != PLAYER && screen != HOME) { shoulder(rb ? 1 : -1); return; }
     if (screen == SEARCHING && shelf().focus == Shelf::CATS) { searchKeysInput(up, down, left, right, a, b, x, y, start); return; }
     if (y && screen == SEARCHING) { shelf().focus = Shelf::CATS; return; }
     if (y && screen != PLAYER) { openSearch(); return; }
@@ -599,35 +597,21 @@ struct App {
       return;
     }
     if (screen == HOME) {
-      if (zone == MENU) {
-        if (up && menu > 0) --menu;
-        if (down && menu < 7) ++menu;
-        if (right) zone = CATS;
-        if (b) quit = true;
-        if (a) {
-          if (menu == 0) openLive(0);
-          else if (menu == 1) openCatalog(false);
-          else if (menu == 2) openCatalog(true);
-          else if (menu == 4) openShelf(false);
-          else if (menu == 5) openShelf(true);
-          else if (menu == 6) openSettings();
-          else if (menu == 7) { screen = ABOUT; newsTop = 0; }
-          else say("Essa tela ainda está sendo feita", now);
-        }
-      } else if (zone == CATS) {
-        if (left) { if (cat > 0) --cat; else zone = MENU; }
+      if (zone == CATS) {
+        if (left && cat > 0) --cat;
         if (right && cat < 6) ++cat;
         if (down && !featured.empty()) zone = ROW;
-        if (b) zone = MENU;
+        if (b) { bar = true; menu = 0; }
         static const tv::Kind kinds[] = {tv::Kind::Sports, tv::Kind::Movies, tv::Kind::Series, tv::Kind::News, tv::Kind::Music, tv::Kind::Kids, tv::Kind::All};
+        if (a) homeBar = false;
         if (a && cat == 1 && !catalog.movies.empty()) openCatalog(false);
         else if (a && cat == 2 && !catalog.series.empty()) openCatalog(true);
         else if (a) openLive(0, cat == 6 ? -1 : (int)kinds[cat]);
       } else {
-        if (left) { if (card > 0) --card; else zone = MENU; }
+        if (left && card > 0) --card;
         if (right && card + 1 < (int)featured.size()) ++card;
         if (up) zone = CATS;
-        if (b) zone = MENU;
+        if (b) { bar = true; menu = 0; }
         if (x) toggleFavorite(featured[(size_t)card], now);
         if (a) play(featured, card, now);
       }
@@ -639,7 +623,7 @@ struct App {
       if (down && group + 1 < (int)groups.size()) ++group;
       if (group != before || ((up || down) && kind >= 0)) { kind = -1; sel = top = 0; filter(); }
       if ((right || a) && !shown.empty()) inList = true;
-      if (b) { screen = HOME; refeature(); }
+      if (b) goHome();
       return;
     }
     int step = up ? -1 : down ? 1 : 0;
@@ -650,7 +634,7 @@ struct App {
     }
     if (a) { play(shown, sel, now); return; }
     if (left) inList = false;
-    if (b) { if (kind >= 0) { screen = HOME; refeature(); } else inList = false; }
+    if (b) { if (kind >= 0) goHome(); else inList = false; }
   }
 };
 

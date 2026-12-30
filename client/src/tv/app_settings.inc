@@ -177,7 +177,7 @@
   }
   void settings(uint64_t now) {
     header("Configurações");
-    tabs(5);
+    tabs(6);
     panel(30, 134, 356, 504);
     section("Sua lista vem de", 50, 164);
     static const struct { const char* name; int icon; } kinds[] = {{"Arquivo no Xbox", LIST}, {"Endereço M3U", GLOBE}, {"Login Xtream", TV}};
@@ -248,7 +248,7 @@
       int to = std::clamp(pane + (down ? 1 : up ? -1 : 0), 0, 2);
       if (to != pane) { pane = to; row = 0; problem.clear(); }
       if (right || a) { inForm = true; row = 0; }
-      if (b) { screen = HOME; refeature(); }
+      if (b) goHome();
       return;
     }
     int count = (int)fields().size(), last = count + (int)actions().size() - 1;
