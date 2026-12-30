@@ -6,7 +6,7 @@
 
 ![Tela de Filmes do 360TV](site/app/img/filmes.jpg)
 
-> **Versão de teste.** A 0.3 rodou canais ao vivo num Xbox 360 real. O que veio depois foi testado só no PC.
+> **Versão de teste.** Num Xbox 360 real, a 0.3 tocou canais ao vivo, e a 0.10 chegou pela atualização do próprio app e abriu. Filmes, séries, busca e guia foram testados só no PC.
 
 ## O que ele faz
 
